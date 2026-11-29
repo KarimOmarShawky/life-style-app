@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:lifestyle_mobile/data/api_client.dart';
+import 'package:lifestyle_mobile/data/managed_stream_forwarder.dart';
 import 'package:lifestyle_mobile/features/ai/data/text_limits.dart';
 
 class ChatMessage {
@@ -126,6 +128,14 @@ class ApiClientAiGateway implements AiBackendGateway {
     Duration timeout = const Duration(seconds: 60),
   }) =>
       _client.postEventStream(path, body: body, timeout: timeout);
+  Stream<String> postEventStreamForSession(
+    String path, {
+    Object? body,
+    required Duration timeout,
+    required bool Function() sessionIsCurrent,
+  }) =>
+      _client.postEventStream(path,
+          body: body, timeout: timeout, sessionIsCurrent: sessionIsCurrent);
 }
 
 /// Denial reasons of an assistant turn (backend AI-2b), passed on as
@@ -144,6 +154,64 @@ class BackendAiTransport implements AiTransport, AiAssistantTurnTransport {
   BackendAiTransport(this._gateway);
 
   final AiBackendGateway _gateway;
+
+  Stream<String> _sessionStream(String path,
+      {Object? body,
+      required Duration timeout,
+      bool Function()? sessionIsCurrent}) {
+    if (sessionIsCurrent != null && !sessionIsCurrent()) {
+      throw const ApiException(
+          statusCode: 401,
+          code: 'SESSION_CHANGED',
+          message: 'Your session changed.');
+    }
+    final gateway = _gateway;
+    if (sessionIsCurrent != null) {
+      if (gateway is! ApiClientAiGateway) {
+        throw const ApiException(
+            statusCode: 401,
+            code: 'SESSION_CHANGED',
+            message: 'Your session changed.');
+      }
+      return gateway.postEventStreamForSession(path,
+          body: body, timeout: timeout, sessionIsCurrent: sessionIsCurrent);
+    }
+    return gateway.postEventStream(path, body: body, timeout: timeout);
+  }
+
+  /// Session-bound dispatch fails closed for gateways without guarded requests.
+  Future<String> chatForSession({
+    required List<ChatMessage> history,
+    required String message,
+    required String languageName,
+    required AiReplyMode mode,
+    required bool Function() sessionIsCurrent,
+  }) async {
+    final gateway = _gateway;
+    if (!sessionIsCurrent() || gateway is! ApiClientAiGateway) {
+      throw const AiTransportException('unauthenticated');
+    }
+    try {
+      final decoded = await gateway._client.request('POST', 'ai/chat',
+          body: _requestBody(
+              history: history,
+              message: message,
+              languageName: languageName,
+              mode: mode),
+          sessionIsCurrent: sessionIsCurrent);
+      if (!sessionIsCurrent()) {
+        throw const AiTransportException('unauthenticated');
+      }
+      if (decoded is Map<String, dynamic> &&
+          decoded['reply'] is String &&
+          (decoded['reply'] as String).trim().isNotEmpty) {
+        return (decoded['reply'] as String).trim();
+      }
+      throw const AiTransportException('empty_response');
+    } on ApiException catch (error) {
+      throw AiTransportException(_codeFor(error));
+    }
+  }
 
   @override
   Future<String> chat({
@@ -184,54 +252,22 @@ class BackendAiTransport implements AiTransport, AiAssistantTurnTransport {
     required String message,
     required String languageName,
     Duration timeout = const Duration(seconds: 60),
-  }) async* {
-    var sawText = false;
-    try {
-      await for (final payload in _gateway.postEventStream(
-        'ai/chat/stream',
-        body: _requestBody(
-          history: history,
-          message: message,
-          languageName: languageName,
-          mode: AiReplyMode.chat,
+    bool Function()? sessionIsCurrent,
+  }) =>
+      _forwardTurn(
+        primary: () => _sessionStream(
+          'ai/chat/stream',
+          body: _requestBody(
+              history: history,
+              message: message,
+              languageName: languageName,
+              mode: AiReplyMode.chat),
+          timeout: timeout,
+          sessionIsCurrent: sessionIsCurrent,
         ),
-        timeout: timeout,
-      )) {
-        if (payload == '[DONE]') break;
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(payload);
-        } on FormatException {
-          throw const AiTransportException('stream_failed');
-        }
-        if (decoded is Map<String, dynamic>) {
-          if (decoded.containsKey('error')) {
-            throw const AiTransportException('stream_failed');
-          }
-          final text = decoded['text'];
-          if (text is String && text.isNotEmpty) {
-            sawText = true;
-            yield text;
-          }
-          continue;
-        }
-        throw const AiTransportException('stream_failed');
-      }
-    } on ApiException catch (error) {
-      throw AiTransportException(_codeFor(error));
-    }
-    if (!sawText) {
-      throw const AiTransportException('empty_response');
-    }
-  }
+      );
 
-  /// One assistant turn through `/ai/assistant/turn/stream` (AI-2b). With
-  /// [contextScopes] the server adds a capped summary of the user's day,
-  /// after checking the durable AI consent. A denial arrives as one event
-  /// and is thrown with its reason as the code (see
-  /// [aiAssistantDenialCodes]). A server without this endpoint (for example
-  /// after a rollback) answers 404; a turn without app data then goes
-  /// through `/ai/chat/stream` instead.
+  /// The assistant endpoint falls back only for an early 404 without scopes.
   @override
   Stream<String> assistantTurnStream({
     required List<ChatMessage> history,
@@ -240,15 +276,14 @@ class BackendAiTransport implements AiTransport, AiAssistantTurnTransport {
     required String languageName,
     List<String> contextScopes = const [],
     Duration timeout = const Duration(seconds: 60),
-  }) async* {
+    bool Function()? sessionIsCurrent,
+  }) {
     final conversation = [
       for (final turn in boundedAiHistory(history, message))
         {'role': turn.role, 'text': turn.text},
     ];
-    var sawText = false;
-    var useChatProxy = false;
-    try {
-      await for (final payload in _gateway.postEventStream(
+    return _forwardTurn(
+      primary: () => _sessionStream(
         'ai/assistant/turn/stream',
         body: <String, Object?>{
           'message': message,
@@ -257,53 +292,167 @@ class BackendAiTransport implements AiTransport, AiAssistantTurnTransport {
           'clientLocale': clientLocale,
         },
         timeout: timeout,
-      )) {
-        if (payload == '[DONE]') break;
-        final Object? decoded;
-        try {
-          decoded = jsonDecode(payload);
-        } on FormatException {
-          throw const AiTransportException('stream_failed');
-        }
-        if (decoded is! Map<String, dynamic>) {
-          throw const AiTransportException('stream_failed');
-        }
-        if (decoded['type'] == 'unsupported_or_denied') {
-          final reason = decoded['reason'];
-          throw AiTransportException(
-            aiAssistantDenialCodes.contains(reason)
-                ? reason as String
-                : 'stream_failed',
-          );
-        }
-        if (decoded.containsKey('error')) {
-          throw const AiTransportException('stream_failed');
-        }
-        final text = decoded['text'];
-        if (text is String && text.isNotEmpty) {
-          sawText = true;
-          yield text;
-        }
-      }
-    } on ApiException catch (error) {
-      if (error.statusCode != 404 || contextScopes.isNotEmpty || sawText) {
-        throw AiTransportException(_codeFor(error));
-      }
-      useChatProxy = true;
-    }
-    if (useChatProxy) {
-      yield* chatStream(
-        history: history,
-        message: message,
-        languageName: languageName,
-        timeout: timeout,
-      );
-      return;
-    }
-    if (!sawText) {
-      throw const AiTransportException('empty_response');
-    }
+        sessionIsCurrent: sessionIsCurrent,
+      ),
+      fallback: contextScopes.isEmpty
+          ? () => _sessionStream(
+                'ai/chat/stream',
+                body: _requestBody(
+                    history: history,
+                    message: message,
+                    languageName: languageName,
+                    mode: AiReplyMode.chat),
+                timeout: timeout,
+                sessionIsCurrent: sessionIsCurrent,
+              )
+          : null,
+      assistant: true,
+    );
   }
+
+  Stream<String> _forwardTurn({
+    required Stream<String> Function() primary,
+    Stream<String> Function()? fallback,
+    bool assistant = false,
+  }) =>
+      managedForward<String>(() {
+        late StreamController<String> output;
+        StreamSubscription<String>? upstream;
+        Completer<void>? attaching;
+        Future<void>? switching;
+        var cancelled = false;
+        var finished = false;
+        var paused = false;
+        var sawText = false;
+        var inFallback = false;
+        var generation = 0;
+
+        void finish([Object? error, StackTrace? stack]) {
+          if (cancelled || finished) return;
+          finished = true;
+          if (error != null) output.addError(error, stack);
+          unawaited(output.close());
+        }
+
+        late void Function(Stream<String> Function()) attach;
+        void handleError(Object error, StackTrace stack, int sourceGeneration) {
+          if (cancelled || finished || generation != sourceGeneration) return;
+          if (error is ApiException &&
+              error.statusCode == 404 &&
+              fallback != null &&
+              !inFallback &&
+              !sawText) {
+            inFallback = true;
+            generation++;
+            final previous = upstream;
+            upstream = null;
+            switching = Future<void>.sync(() async {
+              if (previous != null) await previous.cancel();
+              if (!cancelled && !finished) attach(fallback);
+            }).catchError((Object failure, StackTrace failureStack) {
+              finish(failure, failureStack);
+            });
+            return;
+          }
+          finish(
+              error is ApiException
+                  ? AiTransportException(_codeFor(error))
+                  : error,
+              stack);
+        }
+
+        attach = (Stream<String> Function() create) {
+          if (cancelled || finished) return;
+          final pending = Completer<void>();
+          attaching = pending;
+          final sourceGeneration = ++generation;
+          try {
+            final subscription = create().listen((payload) {
+              scheduleMicrotask(() {
+                if (cancelled || finished || generation != sourceGeneration) {
+                  return;
+                }
+                if (payload == '[DONE]') {
+                  finish(sawText
+                      ? null
+                      : const AiTransportException('empty_response'));
+                  return;
+                }
+                try {
+                  final decoded = jsonDecode(payload);
+                  if (decoded is! Map<String, dynamic>) {
+                    throw const AiTransportException('stream_failed');
+                  }
+                  if (assistant &&
+                      !inFallback &&
+                      decoded['type'] == 'unsupported_or_denied') {
+                    final reason = decoded['reason'];
+                    throw AiTransportException(
+                        aiAssistantDenialCodes.contains(reason)
+                            ? reason as String
+                            : 'stream_failed');
+                  }
+                  if (decoded.containsKey('error')) {
+                    throw const AiTransportException('stream_failed');
+                  }
+                  final text = decoded['text'];
+                  if (text is String && text.isNotEmpty) {
+                    sawText = true;
+                    output.add(text);
+                  }
+                } on Object catch (error, stack) {
+                  finish(
+                      error is AiTransportException
+                          ? error
+                          : const AiTransportException('stream_failed'),
+                      stack);
+                }
+              });
+            }, onError: (Object error, StackTrace stack) {
+              scheduleMicrotask(
+                  () => handleError(error, stack, sourceGeneration));
+            }, onDone: () {
+              scheduleMicrotask(() {
+                if (cancelled || finished || generation != sourceGeneration) {
+                  return;
+                }
+                finish(sawText
+                    ? null
+                    : const AiTransportException('empty_response'));
+              });
+            });
+            upstream = subscription;
+            if (paused && !cancelled) subscription.pause();
+          } on Object catch (error, stack) {
+            scheduleMicrotask(
+                () => handleError(error, stack, sourceGeneration));
+          } finally {
+            attaching = null;
+            pending.complete();
+          }
+        };
+
+        output = StreamController<String>(
+          onListen: () => attach(primary),
+          onPause: () {
+            paused = true;
+            upstream?.pause();
+          },
+          onResume: () {
+            paused = false;
+            upstream?.resume();
+          },
+          onCancel: () async {
+            cancelled = true;
+            final pendingAttach = attaching;
+            if (pendingAttach != null) await pendingAttach.future;
+            final pendingSwitch = switching;
+            if (pendingSwitch != null) await pendingSwitch;
+            await upstream?.cancel();
+          },
+        );
+        return output.stream;
+      });
 
   Map<String, Object?> _requestBody({
     required List<ChatMessage> history,

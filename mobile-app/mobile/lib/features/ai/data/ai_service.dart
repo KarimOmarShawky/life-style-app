@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -150,8 +151,11 @@ class AiService {
     }
     try {
       final result = await transport.chatForSession(
-        history: const [], message: newMessage, languageName: languageName,
-        mode: AiReplyMode.chat, sessionIsCurrent: () => session.isCurrent,
+        history: const [],
+        message: newMessage,
+        languageName: languageName,
+        mode: AiReplyMode.chat,
+        sessionIsCurrent: () => session.isCurrent,
       ).timeout(timeout);
       session.requireCurrent();
       resetFailureCount();
@@ -269,71 +273,203 @@ class AiService {
     List<String> contextScopes = const [],
     Duration timeout = const Duration(seconds: 60),
     bool Function()? sessionIsCurrent,
-  }) async* {
-    if (sessionIsCurrent != null && !sessionIsCurrent()) {
-      throw const AiStreamingException('unauthenticated');
-    }
-    if (isPaused) throw const AiStreamingException('paused');
-    final transport = _transport;
-    if (sessionIsCurrent != null && transport is! BackendAiTransport) {
-      throw const AiStreamingException('unauthenticated');
-    }
-    final source = switch (transport) {
-      final BackendAiTransport turns when sessionIsCurrent != null =>
-        turns.assistantTurnStream(
-          history: conversationHistory,
-          message: newMessage,
-          clientLocale: clientLocale,
-          languageName: languageName,
-          contextScopes: contextScopes,
-          timeout: timeout,
-          sessionIsCurrent: sessionIsCurrent,
-        ),
-      final AiAssistantTurnTransport turns => turns.assistantTurnStream(
-          history: conversationHistory,
-          message: newMessage,
-          clientLocale: clientLocale,
-          languageName: languageName,
-          contextScopes: contextScopes,
-          timeout: timeout,
-        ),
-      final AiTransport other => other.chatStream(
-          history: conversationHistory,
-          message: newMessage,
-          languageName: languageName,
-          timeout: timeout,
-        ),
-    };
+  }) {
+    late StreamController<String> output;
+    StreamSubscription<String>? upstream;
+    Completer<void>? attaching;
+    Future<void>? cancellation;
+    var cancelled = false;
+    var terminal = false;
+    var upstreamDone = false;
+    var paused = false;
     var sawText = false;
-    try {
-      await for (final chunk in source) {
-        if (sessionIsCurrent != null && !sessionIsCurrent()) {
-          throw const AiStreamingException('unauthenticated');
+    Zone? cleanupZone;
+
+    void closeOutput() {
+      unawaited(output.close().then<void>((_) {},
+          onError: (Object error, StackTrace stack) {
+        (cleanupZone ?? Zone.current).handleUncaughtError(error, stack);
+      }));
+    }
+
+    Future<void> cancelUpstream() {
+      final existing = cancellation;
+      if (existing != null) {
+        return existing;
+      }
+      final result = Completer<void>();
+      cancellation = result.future;
+      Future<void>.sync(() async {
+        final pending = attaching;
+        if (pending != null) {
+          await pending.future;
         }
-        sawText = true;
-        yield chunk;
-      }
-    } on AiTransportException catch (error) {
-      if (sessionIsCurrent != null && !sessionIsCurrent()) {
-        throw const AiStreamingException('unauthenticated');
-      }
-      if (!_notFailures.contains(error.code)) _recordFailure();
-      throw AiStreamingException(error.code);
-    } on Object {
-      if (sessionIsCurrent != null && !sessionIsCurrent()) {
-        throw const AiStreamingException('unauthenticated');
-      }
-      _recordFailure();
-      throw const AiStreamingException('stream_failed');
+        final subscription = upstream;
+        upstream = null;
+        if (subscription != null && !upstreamDone) {
+          await subscription.cancel();
+        }
+      }).then(result.complete, onError: (Object error, StackTrace stack) {
+        result.completeError(error, stack);
+      });
+      return result.future;
     }
-    if (sessionIsCurrent != null && !sessionIsCurrent()) {
-      throw const AiStreamingException('unauthenticated');
+
+    void finishError(Object error, StackTrace stack) {
+      if (cancelled || terminal) {
+        return;
+      }
+      terminal = true;
+      output.addError(error, stack);
+      closeOutput();
     }
-    if (!sawText) {
-      _recordFailure();
-      throw const AiStreamingException('empty_response');
+
+    void handleError(Object error, StackTrace stack) {
+      if (cancelled || terminal) {
+        return;
+      }
+      try {
+        if (sessionIsCurrent != null && !sessionIsCurrent()) {
+          finishError(const AiStreamingException('unauthenticated'), stack);
+          return;
+        }
+        if (error is AiTransportException) {
+          if (!_notFailures.contains(error.code)) {
+            _recordFailure();
+          }
+          finishError(AiStreamingException(error.code), stack);
+          return;
+        }
+        _recordFailure();
+        finishError(const AiStreamingException('stream_failed'), stack);
+      } catch (callbackError, callbackStack) {
+        finishError(callbackError, callbackStack);
+      }
     }
-    _consecutiveFailures = 0;
+
+    void start() {
+      if (cancelled) {
+        return;
+      }
+      final pending = Completer<void>();
+      attaching = pending;
+      try {
+        late final Stream<String> source;
+        try {
+          if (sessionIsCurrent != null && !sessionIsCurrent()) {
+            throw const AiStreamingException('unauthenticated');
+          }
+          if (isPaused) {
+            throw const AiStreamingException('paused');
+          }
+          final transport = _transport;
+          if (sessionIsCurrent != null && transport is! BackendAiTransport) {
+            throw const AiStreamingException('unauthenticated');
+          }
+          source = switch (transport) {
+            final BackendAiTransport turns when sessionIsCurrent != null =>
+              turns.assistantTurnStream(
+                history: conversationHistory,
+                message: newMessage,
+                clientLocale: clientLocale,
+                languageName: languageName,
+                contextScopes: contextScopes,
+                timeout: timeout,
+                sessionIsCurrent: sessionIsCurrent,
+              ),
+            final AiAssistantTurnTransport turns => turns.assistantTurnStream(
+                history: conversationHistory,
+                message: newMessage,
+                clientLocale: clientLocale,
+                languageName: languageName,
+                contextScopes: contextScopes,
+                timeout: timeout,
+              ),
+            final AiTransport other => other.chatStream(
+                history: conversationHistory,
+                message: newMessage,
+                languageName: languageName,
+                timeout: timeout,
+              ),
+          };
+        } catch (error, stack) {
+          // Source selection occurred before the old await-for try block.
+          finishError(error, stack);
+          return;
+        }
+        final subscription = source.listen(
+            (chunk) {
+              if (cancelled || terminal) {
+                return;
+              }
+              try {
+                if (sessionIsCurrent != null && !sessionIsCurrent()) {
+                  throw const AiStreamingException('unauthenticated');
+                }
+                sawText = true;
+                output.add(chunk);
+              } catch (error, stack) {
+                handleError(error, stack);
+              }
+            },
+            onError: handleError,
+            onDone: () {
+              upstreamDone = true;
+              if (cancelled || terminal) {
+                return;
+              }
+              try {
+                if (sessionIsCurrent != null && !sessionIsCurrent()) {
+                  finishError(const AiStreamingException('unauthenticated'),
+                      StackTrace.current);
+                } else if (!sawText) {
+                  _recordFailure();
+                  finishError(const AiStreamingException('empty_response'),
+                      StackTrace.current);
+                } else {
+                  _consecutiveFailures = 0;
+                  terminal = true;
+                  closeOutput();
+                }
+              } catch (error, stack) {
+                finishError(error, stack);
+              }
+            });
+        upstream = subscription;
+        if (paused && !cancelled) {
+          subscription.pause();
+        }
+      } catch (error, stack) {
+        // Listening belonged to the old await-for try/catch.
+        handleError(error, stack);
+      } finally {
+        pending.complete();
+        attaching = null;
+      }
+    }
+
+    output = StreamController<String>(
+      onListen: () {
+        cleanupZone = Zone.current;
+        scheduleMicrotask(start);
+      },
+      onPause: () {
+        paused = true;
+        upstream?.pause();
+      },
+      onResume: () {
+        paused = false;
+        upstream?.resume();
+      },
+      onCancel: () {
+        cancelled = true;
+        if (upstreamDone && attaching == null) {
+          return null;
+        }
+        return cancelUpstream();
+      },
+    );
+    return output.stream;
   }
 
   /// Generates a cumulative lifestyle analysis across all features

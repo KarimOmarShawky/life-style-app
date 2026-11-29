@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:lifestyle_mobile/core/archive/archive_cancellation.dart';
 import 'package:lifestyle_mobile/core/archive/archive_verifier.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
@@ -9,6 +11,19 @@ import 'package:http/http.dart' as http;
 
 import 'session_tokens.dart';
 import 'token_store.dart';
+import 'managed_stream_forwarder.dart';
+
+part 'managed_api_event_stream.dart';
+
+// Debug-only observation of the actual shared-flight wait. No credentials or
+// request data are exposed, and this does not add a public API symbol.
+void _notifyRefreshFlightWaitForTest() {
+  assert(() {
+    final callback = Zone.current['livora.test.refreshFlightWait'];
+    if (callback is void Function()) callback();
+    return true;
+  }());
+}
 
 class ApiException implements Exception {
   const ApiException({
@@ -91,7 +106,8 @@ class ApiClient {
     final store = _tokenStore;
     if (store is SessionBoundTokenStore) {
       try {
-        return await store.readForSession(_credentialGuard(generation, session));
+        return await store
+            .readForSession(_credentialGuard(generation, session));
       } on StaleCredentialOperation {
         throw _sessionChanged;
       }
@@ -100,24 +116,28 @@ class ApiClient {
     return store.read();
   }
 
-  Future<bool> _replaceCredentialsIfCurrent(SessionTokens expected,
-      SessionTokens replacement, int generation, bool Function()? session) async {
+  Future<bool> _replaceCredentialsIfCurrent(
+      SessionTokens expected,
+      SessionTokens replacement,
+      int generation,
+      bool Function()? session) async {
     final store = _tokenStore;
     if (store is! SessionBoundTokenStore) throw _sessionChanged;
     try {
-      return await store.replaceIfMatches(expected, replacement,
-          _credentialGuard(generation, session));
+      return await store.replaceIfMatches(
+          expected, replacement, _credentialGuard(generation, session));
     } on StaleCredentialOperation {
       throw _sessionChanged;
     }
   }
 
-  Future<bool> _clearCredentialsIfCurrent(SessionTokens expected,
-      int generation, bool Function()? session) async {
+  Future<bool> _clearCredentialsIfCurrent(
+      SessionTokens expected, int generation, bool Function()? session) async {
     final store = _tokenStore;
     if (store is! SessionBoundTokenStore) throw _sessionChanged;
     try {
-      return await store.clearIfMatches(expected, _credentialGuard(generation, session));
+      return await store.clearIfMatches(
+          expected, _credentialGuard(generation, session));
     } on StaleCredentialOperation {
       throw _sessionChanged;
     }
@@ -202,12 +222,17 @@ class ApiClient {
     bool Function()? sessionIsCurrent,
   }) async {
     void checkSession() {
-      if (sessionIsCurrent != null && !sessionIsCurrent()) throw _sessionChanged;
+      if (sessionIsCurrent != null && !sessionIsCurrent()) {
+        throw _sessionChanged;
+      }
     }
+
     checkSession();
     final uri = _uri(path, query);
     final generation = _sessionGeneration;
-    final initialTokens = authenticated ? await _readCredentials(generation, sessionIsCurrent) : null;
+    final initialTokens = authenticated
+        ? await _readCredentials(generation, sessionIsCurrent)
+        : null;
     if (authenticated) _checkSessionGeneration(generation);
     checkSession();
     var response = await _send(
@@ -230,7 +255,8 @@ class ApiClient {
       _checkSessionGeneration(generation);
       checkSession();
       await _refreshAfterExpiry(initialTokens, generation, sessionIsCurrent);
-      final refreshedTokens = await _readCredentials(generation, sessionIsCurrent);
+      final refreshedTokens =
+          await _readCredentials(generation, sessionIsCurrent);
       _checkSessionGeneration(generation);
       checkSession();
       if (refreshedTokens == null) {
@@ -270,6 +296,7 @@ class ApiClient {
     void checkSession() {
       if (!session.isCurrent) throw _sessionChanged;
     }
+
     cancel.check();
     checkSession();
     final client = _archiveClientFactory();
@@ -285,8 +312,8 @@ class ApiClient {
     unawaited(cancel.whenCancelled.then((_) => close()));
     final deadline = Timer(const Duration(seconds: 90), cancel.cancel);
     try {
-      var tokens = await cancel.bind(
-          _readCredentials(generation, () => session.isCurrent));
+      var tokens = await cancel
+          .bind(_readCredentials(generation, () => session.isCurrent));
       _checkSessionGeneration(generation);
       checkSession();
       for (var attempt = 0; attempt < 2; attempt++) {
@@ -343,8 +370,8 @@ class ApiClient {
             checkSession();
             await cancel.bind(_refreshAfterExpiry(
                 currentTokens, generation, () => session.isCurrent));
-            tokens = await cancel.bind(
-                _readCredentials(generation, () => session.isCurrent));
+            tokens = await cancel
+                .bind(_readCredentials(generation, () => session.isCurrent));
             _checkSessionGeneration(generation);
             checkSession();
             if (tokens == null ||
@@ -409,128 +436,137 @@ class ApiClient {
     Object? body,
     Duration timeout = const Duration(seconds: 60),
     bool Function()? sessionIsCurrent,
-  }) async* {
-    void checkSession() {
-      if (sessionIsCurrent != null && !sessionIsCurrent()) throw _sessionChanged;
-    }
-    checkSession();
-    final client = _eventStreamClientFactory();
-    final generation = _sessionGeneration;
-    try {
-      var tokens = await _readCredentials(generation, sessionIsCurrent);
-      _checkSessionGeneration(generation);
-      checkSession();
-      for (var attempt = 0; attempt < 2; attempt++) {
-        _checkSessionGeneration(generation);
-        checkSession();
-        final currentTokens = tokens;
-        if (currentTokens == null) {
-          throw const ApiException(
-            statusCode: 401,
-            code: 'UNAUTHENTICATED',
-            message: 'Your session has expired. Please sign in again.',
-          );
-        }
-        final request = http.Request('POST', _uri(path, null))
-          ..followRedirects = false
-          ..maxRedirects = 0;
-        request.headers.addAll({
-          'accept': 'text/event-stream',
-          'content-type': 'application/json; charset=utf-8',
-          'authorization': 'Bearer ${currentTokens.accessToken}',
-        });
-        if (body != null) request.body = jsonEncode(body);
-        final streamed = await client.send(request).timeout(timeout);
-        _checkSessionGeneration(generation);
-        checkSession();
-        if (streamed.statusCode != 200) {
-          // Read the error envelope, bounded like the archive path.
-          final bytes = BytesBuilder(copy: false);
-          await for (final chunk in streamed.stream.timeout(timeout)) {
-            if (bytes.length + chunk.length > 64 * 1024) break;
-            bytes.add(chunk);
-          }
-          final errorResponse = http.Response.bytes(
-            bytes.takeBytes(),
-            streamed.statusCode,
-            headers: streamed.headers,
-          );
-          final exception = _exceptionFor(errorResponse) ??
-              ApiException(
-                statusCode: streamed.statusCode,
-                code: 'HTTP_ERROR',
-                message:
-                    'The request could not be completed (${streamed.statusCode}).',
+  }) {
+    return managedForward<String>(
+        () => ManagedApiEventStream((operation) async {
+              void checkSession() {
+                operation.checkCancelled();
+                if (sessionIsCurrent != null && !sessionIsCurrent()) {
+                  throw _sessionChanged;
+                }
+              }
+
+              checkSession();
+              final client = _eventStreamClientFactory();
+              operation.ownClient(client);
+              final generation = _sessionGeneration;
+              var tokens = await _readCredentials(generation, sessionIsCurrent);
+              operation.checkCancelled();
+              _checkSessionGeneration(generation);
+              checkSession();
+              for (var attempt = 0; attempt < 2; attempt++) {
+                operation.checkCancelled();
+                _checkSessionGeneration(generation);
+                checkSession();
+                final currentTokens = tokens;
+                if (currentTokens == null) {
+                  throw const ApiException(
+                    statusCode: 401,
+                    code: 'UNAUTHENTICATED',
+                    message: 'Your session has expired. Please sign in again.',
+                  );
+                }
+                final request = http.Request('POST', _uri(path, null))
+                  ..followRedirects = false
+                  ..maxRedirects = 0;
+                request.headers.addAll({
+                  'accept': 'text/event-stream',
+                  'content-type': 'application/json; charset=utf-8',
+                  'authorization': 'Bearer ${currentTokens.accessToken}',
+                });
+                if (body != null) request.body = jsonEncode(body);
+                final streamed = await operation.send(client, request, timeout);
+                operation.checkCancelled();
+                _checkSessionGeneration(generation);
+                checkSession();
+                if (streamed.statusCode != 200) {
+                  final bytes = BytesBuilder(copy: false);
+                  await operation.consume<List<int>>(
+                      streamed.stream.timeout(timeout), (chunk) {
+                    if (bytes.length + chunk.length > 64 * 1024) return false;
+                    bytes.add(chunk);
+                    return true;
+                  });
+                  operation.checkCancelled();
+                  final errorResponse = http.Response.bytes(
+                    bytes.takeBytes(),
+                    streamed.statusCode,
+                    headers: streamed.headers,
+                  );
+                  final exception = _exceptionFor(errorResponse) ??
+                      ApiException(
+                        statusCode: streamed.statusCode,
+                        code: 'HTTP_ERROR',
+                        message:
+                            'The request could not be completed (${streamed.statusCode}).',
+                      );
+                  if (exception.statusCode == 401 &&
+                      exception.code == 'TOKEN_EXPIRED' &&
+                      attempt == 0) {
+                    _checkSessionGeneration(generation);
+                    checkSession();
+                    await _refreshAfterExpiry(currentTokens, generation,
+                        sessionIsCurrent, operation.checkCancelled);
+                    operation.checkCancelled();
+                    tokens =
+                        await _readCredentials(generation, sessionIsCurrent);
+                    operation.checkCancelled();
+                    _checkSessionGeneration(generation);
+                    checkSession();
+                    if (tokens == null ||
+                        !_isRotationSuccessor(
+                            currentTokens.accessToken, tokens.accessToken)) {
+                      throw _sessionChanged;
+                    }
+                    continue;
+                  }
+                  throw exception;
+                }
+                final contentType =
+                    streamed.headers['content-type']?.toLowerCase() ?? '';
+                if (!contentType.startsWith('text/event-stream')) {
+                  throw const ApiException(
+                    statusCode: 502,
+                    code: 'INVALID_API_RESPONSE',
+                    message: 'The server returned an invalid response.',
+                  );
+                }
+                final dataLines = <String>[];
+                await operation.consume<String>(
+                  streamed.stream
+                      .timeout(timeout)
+                      .transform(utf8.decoder)
+                      .transform(const LineSplitter()),
+                  (line) {
+                    _checkSessionGeneration(generation);
+                    checkSession();
+                    if (line.isEmpty) {
+                      if (dataLines.isNotEmpty) {
+                        final payload = dataLines.join('\n');
+                        dataLines.clear();
+                        operation.emit(payload);
+                      }
+                    } else if (line.startsWith('data:')) {
+                      var data = line.substring(5);
+                      if (data.startsWith(' ')) data = data.substring(1);
+                      dataLines.add(data);
+                    }
+                    return true;
+                  },
+                );
+                if (dataLines.isNotEmpty) {
+                  _checkSessionGeneration(generation);
+                  checkSession();
+                  operation.emit(dataLines.join('\n'));
+                }
+                return;
+              }
+              throw const ApiException(
+                statusCode: 401,
+                code: 'INVALID_REFRESH_TOKEN',
+                message: 'Your session has expired. Please sign in again.',
               );
-          if (exception.statusCode == 401 &&
-              exception.code == 'TOKEN_EXPIRED' &&
-              attempt == 0) {
-            _checkSessionGeneration(generation);
-            checkSession();
-            await _refreshAfterExpiry(currentTokens, generation, sessionIsCurrent);
-            tokens = await _readCredentials(generation, sessionIsCurrent);
-            _checkSessionGeneration(generation);
-            checkSession();
-            if (tokens == null ||
-                !_isRotationSuccessor(
-                    currentTokens.accessToken, tokens.accessToken)) {
-              throw _sessionChanged;
-            }
-            continue;
-          }
-          throw exception;
-        }
-        final contentType =
-            streamed.headers['content-type']?.toLowerCase() ?? '';
-        if (!contentType.startsWith('text/event-stream')) {
-          throw const ApiException(
-            statusCode: 502,
-            code: 'INVALID_API_RESPONSE',
-            message: 'The server returned an invalid response.',
-          );
-        }
-        final dataLines = <String>[];
-        await for (final line in streamed.stream
-            .timeout(timeout)
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-          _checkSessionGeneration(generation);
-          checkSession();
-          if (line.isEmpty) {
-            if (dataLines.isEmpty) continue;
-            final payload = dataLines.join('\n');
-            dataLines.clear();
-            yield payload;
-          } else if (line.startsWith('data:')) {
-            var data = line.substring(5);
-            if (data.startsWith(' ')) data = data.substring(1);
-            dataLines.add(data);
-          }
-        }
-        if (dataLines.isNotEmpty) {
-          _checkSessionGeneration(generation);
-          checkSession();
-          yield dataLines.join('\n');
-        }
-        return;
-      }
-      throw const ApiException(
-        statusCode: 401,
-        code: 'INVALID_REFRESH_TOKEN',
-        message: 'Your session has expired. Please sign in again.',
-      );
-    } on ApiException {
-      rethrow;
-    } on Exception {
-      throw const ApiException(
-        statusCode: 0,
-        code: 'NETWORK_ERROR',
-        message:
-            'Could not connect to Livora. Check your connection and try again.',
-      );
-    } finally {
-      client.close();
-    }
+            }).stream);
   }
 
   /// Rotates a stored refresh token during app restoration. A single request
@@ -548,9 +584,9 @@ class ApiClient {
     return restored;
   }
 
-  Future<void> _refreshAfterExpiry(
-      SessionTokens tokensUsed, int generation,
-      [bool Function()? sessionIsCurrent]) async {
+  Future<void> _refreshAfterExpiry(SessionTokens tokensUsed, int generation,
+      [bool Function()? sessionIsCurrent,
+      void Function()? beforeNewRotation]) async {
     _checkBoundSession(sessionIsCurrent);
     _checkSessionGeneration(generation);
     final stored = await _readCredentials(generation, sessionIsCurrent);
@@ -573,11 +609,14 @@ class ApiClient {
       return;
     }
     if (!_sameTokenPair(stored, tokensUsed)) throw _sessionChanged;
-    await _ensureRefresh(stored, generation, sessionIsCurrent);
+    beforeNewRotation?.call();
+    await _ensureRefresh(
+        stored, generation, sessionIsCurrent, beforeNewRotation);
   }
 
   Future<void> _ensureRefresh(SessionTokens current, int generation,
-      [bool Function()? sessionIsCurrent]) async {
+      [bool Function()? sessionIsCurrent,
+      void Function()? beforeNewRotation]) async {
     // A refresh must never submit an opaque token unless persistence and
     // cleanup can be conditionally coordinated by the credential store.
     if (_tokenStore is! SessionBoundTokenStore) throw _sessionChanged;
@@ -585,6 +624,7 @@ class ApiClient {
     _checkSessionGeneration(generation);
     final inFlight = _refreshFlight;
     if (inFlight != null) {
+      _notifyRefreshFlightWaitForTest();
       await inFlight;
       _checkSessionGeneration(generation);
       _checkBoundSession(sessionIsCurrent);
@@ -612,12 +652,14 @@ class ApiClient {
 
     final existingFlight = _refreshFlight;
     if (existingFlight != null) {
+      _notifyRefreshFlightWaitForTest();
       await existingFlight;
       _checkSessionGeneration(generation);
       _checkBoundSession(sessionIsCurrent);
       return;
     }
 
+    beforeNewRotation?.call();
     final flight = _rotate(latest, generation, sessionIsCurrent);
     _refreshFlight = flight;
     try {

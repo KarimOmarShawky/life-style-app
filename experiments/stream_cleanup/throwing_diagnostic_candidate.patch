@@ -1,0 +1,83 @@
+--- a/mobile-app/mobile/lib/features/ai/data/ai_transport.dart
++++ b/mobile-app/mobile/lib/features/ai/data/ai_transport.dart
+@@ -1,9 +1,16 @@
+ import 'dart:async';
+ import 'dart:convert';
++import 'dart:developer' as developer;
+ 
+ import 'package:lifestyle_mobile/data/api_client.dart';
+ import 'package:lifestyle_mobile/data/managed_stream_forwarder.dart';
+ import 'package:lifestyle_mobile/features/ai/data/text_limits.dart';
++
++// TEST ONLY: never ship this injectable diagnostic hook.
++void Function() terminalDiagnosticTestHook = () {
++  developer.log('AI stream cleanup failed',
++      name: 'ai.transport.terminal_cleanup.failure');
++};
+ 
+ class ChatMessage {
+   const ChatMessage({
+@@ -320,6 +327,8 @@
+         StreamSubscription<String>? upstream;
+         Completer<void>? attaching;
+         Future<void>? switching;
++        Object? switchCleanupError;
++        StackTrace? switchCleanupStack;
+         var cancelled = false;
+         var finished = false;
+         var paused = false;
+@@ -350,7 +359,16 @@
+               if (previous != null) await previous.cancel();
+               if (!cancelled && !finished) attach(fallback);
+             }).catchError((Object failure, StackTrace failureStack) {
+-              finish(failure, failureStack);
++              if (cancelled) {
++                switchCleanupError ??= failure;
++                switchCleanupStack ??= failureStack;
++                return;
++              }
++              try {
++                developer.log('AI stream cleanup failed',
++                    name: 'ai.transport.switch_cleanup.failure');
++              } catch (_) {}
++              finish(const AiTransportException('stream_failed'));
+             });
+             return;
+           }
+@@ -442,13 +460,30 @@
+             paused = false;
+             upstream?.resume();
+           },
+-          onCancel: () async {
++          onCancel: () {
+             cancelled = true;
+-            final pendingAttach = attaching;
+-            if (pendingAttach != null) await pendingAttach.future;
+-            final pendingSwitch = switching;
+-            if (pendingSwitch != null) await pendingSwitch;
+-            await upstream?.cancel();
++            Future<void> cleanup() async {
++              final pendingAttach = attaching;
++              if (pendingAttach != null) await pendingAttach.future;
++              final pendingSwitch = switching;
++              if (pendingSwitch != null) await pendingSwitch;
++              final switchError = switchCleanupError;
++              if (switchError != null) {
++                Error.throwWithStackTrace(switchError, switchCleanupStack!);
++              }
++              await upstream?.cancel();
++            }
++
++            final result = Future<void>.sync(cleanup);
++            if (!finished) return result;
++            // A terminal outcome has already won. Do not gate onDone on
++            // cleanup; report a late failure without exposing its contents.
++            unawaited(result.then<void>((_) {}, onError: (Object _, StackTrace __) {
++              try {
++                terminalDiagnosticTestHook();
++              } catch (_) {}
++            }));
++            return null;
+           },
+         );
+         return output.stream;

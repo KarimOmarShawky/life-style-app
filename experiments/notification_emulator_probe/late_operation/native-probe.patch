@@ -1,0 +1,61 @@
+--- a/android/src/main/java/com/dexterous/flutterlocalnotifications/FlutterLocalNotificationsPlugin.java
++++ b/android/src/main/java/com/dexterous/flutterlocalnotifications/FlutterLocalNotificationsPlugin.java
+@@ -125,6 +125,11 @@
+   static final String CANCEL_NOTIFICATION = "cancelNotification";
+ 
+   private static final String TAG = "FLTLocalNotifPlugin";
++
++  // Synthetic experiment only. Never ship this hook.
++  private boolean probeHoldNext = false;
++  private Runnable probeHeld = null;
++
+ 
+   private static final String SHARED_PREFERENCES_KEY = "notification_plugin_cache";
+   private static final String DISPATCHER_HANDLE = "dispatcher_handle";
+@@ -1418,6 +1423,27 @@
+   @Override
+   public void onMethodCall(MethodCall call, @NonNull Result result) {
+     switch (call.method) {
++      case "probeHoldNext":
++        if (probeHoldNext || probeHeld != null) {
++          result.error("probe_state", "A probe request is already held", null);
++        } else {
++          probeHoldNext = true;
++          result.success(null);
++        }
++        break;
++      case "probeIsHeld":
++        result.success(probeHeld != null);
++        break;
++      case "probeRelease":
++        if (probeHeld == null) {
++          result.error("probe_state", "No probe request is held", null);
++        } else {
++          Runnable held = probeHeld;
++          probeHeld = null;
++          held.run();
++          result.success(null);
++        }
++        break;
+       case INITIALIZE_METHOD:
+         initialize(call, result);
+         break;
+@@ -1608,6 +1634,18 @@
+       if (notificationDetails.matchDateTimeComponents != null) {
+         notificationDetails.scheduledDateTime =
+             getNextFireDateMatchingDateTimeComponents(notificationDetails);
++      }
++      if (probeHoldNext) {
++        probeHoldNext = false;
++        probeHeld = () -> {
++          try {
++            zonedScheduleNotification(applicationContext, notificationDetails, true);
++            result.success(null);
++          } catch (Exception e) {
++            result.error("probe_schedule_failed", "Synthetic scheduling failed", null);
++          }
++        };
++        return;
+       }
+       try {
+         zonedScheduleNotification(applicationContext, notificationDetails, true);

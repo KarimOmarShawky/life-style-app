@@ -86,7 +86,11 @@ class FakeFocusShieldPlatform extends FocusShieldPlatform {
       'manualBypassesCount': shield.manualBypassesCount,
       'endReason': shield.endReason,
       if (method == 'sendReply') 'result': replyResult.name,
-      if (method == 'getInstalledApps') 'apps': <Object>[],
+      if (method == 'getInstalledApps')
+        'apps': [
+          for (final pkg in defaultBlockedPackages)
+            {'packageName': pkg, 'label': pkg}
+        ],
       if (method == 'getPermissionStatus') ...{
         'accessibility': true,
         'notificationListener': true,

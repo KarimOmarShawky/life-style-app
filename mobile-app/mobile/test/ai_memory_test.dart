@@ -79,6 +79,11 @@ class _FakeSettings implements AiSettingsClient {
   Future<AiSettingsSnapshot> grantConsent() async => current;
 
   @override
+  Future<AiSettingsSnapshot> grantConsentForSession(
+          bool Function() sessionIsCurrent) async =>
+      current;
+
+  @override
   Future<AiSettingsSnapshot> withdrawConsent() async => current;
 
   @override

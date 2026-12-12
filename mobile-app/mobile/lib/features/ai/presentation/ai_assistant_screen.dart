@@ -168,9 +168,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     if (settings != null && settings.canRecordConsent) {
       try {
         final client = ref.read(aiSettingsClientProvider);
-        final stored = client is ApiAiSettingsClient
-            ? await client.grantConsentForSession(valid)
-            : throw StateError('Session-bound settings client required');
+        final stored = await client.grantConsentForSession(valid);
         if (valid()) setState(() => _settings = stored);
       } on Object {
         // Kept for this screen only; the next visit asks again.
@@ -633,11 +631,13 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      l10n.aiThinkingMessage,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.outline,
+                    Flexible(
+                      child: Text(
+                        l10n.aiThinkingMessage,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
                       ),
                     ),
                   ],

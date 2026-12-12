@@ -50,6 +50,12 @@ class _WithdrawingSettings implements AiSettingsClient {
   }
 
   @override
+  Future<AiSettingsSnapshot> grantConsentForSession(
+      bool Function() sessionIsCurrent) async {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async {
     throw UnimplementedError();
   }

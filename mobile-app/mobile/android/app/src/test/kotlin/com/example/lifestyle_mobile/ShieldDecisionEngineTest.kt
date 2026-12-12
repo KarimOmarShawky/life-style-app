@@ -47,4 +47,9 @@ class ShieldDecisionEngineTest {
         assertTrue(engine.shouldBlock("social", 2500, state, 1000))
         assertTrue(engine.shouldBlock("social", 900, state, 1000))
     }
+    @Test fun sessionSurvivesRebootOnlyWhileEndIsAhead() {
+        assertTrue(ShieldDecisionEngine.survivesReboot(2000, 1000))
+        assertFalse(ShieldDecisionEngine.survivesReboot(1000, 1000))
+        assertFalse(ShieldDecisionEngine.survivesReboot(999, 1000))
+    }
 }

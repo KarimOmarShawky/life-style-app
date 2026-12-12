@@ -1,0 +1,61 @@
+# Build the Livora debug APK without installing Flutter/Android locally.
+#
+#   docker compose -f docker-compose.apk.yml run --rm apk-builder
+#
+# The APK lands in ./apk-output/app-debug.apk on the host.
+# Versions are pinned to match CI (.github/workflows/ci.yml): Flutter
+# 3.47.9, JDK 17. Debug build only; never a signed release.
+
+FROM ubuntu:24.04
+
+ARG FLUTTER_VERSION=3.47.9
+ARG ANDROID_CMDLINE_TOOLS=11076708
+ARG API_BASE_URL=https://validation.invalid/api/v1
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    FLUTTER_HOME=/opt/flutter \
+    PUB_CACHE=/root/.pub-cache \
+    PATH=/opt/flutter/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:$PATH
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git unzip xz-utils zip \
+      openjdk-17-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+# Android SDK command-line tools + the platforms/build-tools Flutter needs.
+RUN mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && curl -fsSL -o /tmp/cmdline-tools.zip \
+      "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip" \
+    && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses > /dev/null \
+    && sdkmanager \
+      "platform-tools" \
+      "platforms;android-35" \
+      "platforms;android-36" \
+      "build-tools;35.0.0" \
+      "build-tools;36.0.0" \
+    && yes | sdkmanager --licenses > /dev/null
+
+# Pinned Flutter SDK.
+RUN curl -fsSL -o /tmp/flutter.tar.xz \
+      "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory /opt/flutter \
+    && flutter config --no-analytics \
+    && flutter precache --android
+
+WORKDIR /app
+COPY mobile/ ./
+
+# Resolve dependencies in a cached layer keyed on the pubspec files.
+RUN flutter pub get
+
+ENV API_BASE_URL=${API_BASE_URL}
+
+# Build and copy the APK to the mounted /output folder.
+CMD ["sh", "-c", "flutter build apk --debug --dart-define=\"API_BASE_URL=$API_BASE_URL\" && mkdir -p /output && cp build/app/outputs/flutter-apk/app-debug.apk /output/app-debug.apk && echo \"APK ready: apk-output/app-debug.apk\""]

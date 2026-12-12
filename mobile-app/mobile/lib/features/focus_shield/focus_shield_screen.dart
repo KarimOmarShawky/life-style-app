@@ -23,6 +23,7 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
   bool _busy = false;
   String? _error;
   Map<String, dynamic> _permissions = const {};
+  int _blockDialogAttempts = -1;
 
   @override
   void initState() {
@@ -155,6 +156,30 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
     final asyncData = ref.watch(focusShieldProvider);
     ref.listen(focusShieldProvider, (previous, next) {
       final data = next.asData?.value;
+      // Block message on a fresh intercept. Deliberately NO end-session
+      // option here: cancelling is only possible inside Livora itself.
+      if (data != null &&
+          data.shield.active &&
+          data.lastInterceptPackage != null &&
+          data.shield.blockedAttemptsCount != _blockDialogAttempts) {
+        _blockDialogAttempts = data.shield.blockedAttemptsCount;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final l10n = AppLocalizations.of(context);
+          showDialog<void>(
+              context: context,
+              barrierDismissible: false,
+              builder: (context) => AlertDialog(
+                    title: Text(l10n.tr('shieldBlockTitle')),
+                    content: Text(l10n.tr('shieldBlockBody')),
+                    actions: [
+                      FilledButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: Text(l10n.tr('shieldBlockBack')))
+                    ],
+                  ));
+        });
+      }
       if (data != null && !data.shield.active && _drafts.isNotEmpty) {
         for (final draft in _drafts.values) {
           draft.dispose();

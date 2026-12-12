@@ -52,6 +52,8 @@ class FocusShieldBridge(private val activity: MainActivity, messenger: BinaryMes
                             require(selected.isNotEmpty()) { "No restrictable applications selected" }
                             store.start(id, "Digital Detox", requireNotNull(call.argument<Number>("endTimestampMs")).toLong(), selected)
                             FocusShieldAccessibilityService.refreshPackageFilter()
+                            FocusShieldAccessibilityService.enforceForegroundNow()
+                            FocusNotificationListenerService.snoozeActiveBlocked()
                         }
                         result.success(detoxStatus(id))
                     }
@@ -90,10 +92,13 @@ class FocusShieldBridge(private val activity: MainActivity, messenger: BinaryMes
                         check(permissionStatus()["accessibility"] == true && FocusShieldAccessibilityService.isConnected()) {
                             "Accessibility service unavailable"
                         }
+                        val packages = call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet()
+                        require(packages.isNotEmpty()) { "No blocked applications selected" }
                         store.start(requireNotNull(call.argument<String>("sessionId")), call.argument<String>("taskTitle") ?: "Focus",
-                            requireNotNull(call.argument<Number>("endTimestampMs")).toLong(),
-                            call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet())
+                            requireNotNull(call.argument<Number>("endTimestampMs")).toLong(), packages)
                         FocusShieldAccessibilityService.refreshPackageFilter()
+                        FocusShieldAccessibilityService.enforceForegroundNow()
+                        FocusNotificationListenerService.snoozeActiveBlocked()
                         result.success(store.snapshot())
                     }
                     "stopShield" -> {

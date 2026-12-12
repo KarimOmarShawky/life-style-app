@@ -22,6 +22,9 @@ class ShieldDecisionEngine {
 
     companion object {
         const val DEBOUNCE_MS = 1500L
+        /** Persisted session survives reboot iff its end is still ahead. */
+        fun survivesReboot(endTimestampMs: Long, nowMs: Long): Boolean =
+            endTimestampMs > nowMs
         val SAFE_PACKAGES = setOf(
             "com.example.lifestyle_mobile", "com.lifestyle.app", "com.android.systemui", "com.android.settings",
             "com.android.phone", "com.android.server.telecom", "com.android.dialer", "com.google.android.dialer",

@@ -107,11 +107,11 @@ class _AiMemoryScreenState extends ConsumerState<AiMemoryScreen> {
           ? await client.createForSession(
               kind: draft.kind, content: draft.content, sessionIsCurrent: valid)
           : throw StateError('Session-bound memory client required');
-      if (!valid()) return;
+      if (!valid() || !mounted) return;
       setState(() => _memories = [saved, ..._memories]);
       _showMessage(AppLocalizations.of(context).aiMemorySaved);
     } on Object catch (error) {
-      if (!valid()) return;
+      if (!valid() || !mounted) return;
       _showMessage(aiMemoryErrorMessage(AppLocalizations.of(context), error));
     } finally {
       if (valid()) setState(() => _busy = false);

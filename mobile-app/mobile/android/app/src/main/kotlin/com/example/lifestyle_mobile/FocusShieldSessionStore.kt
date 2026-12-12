@@ -29,7 +29,22 @@ class FocusShieldSessionStore(context: Context) {
             val boot = Settings.Global.getInt(context.contentResolver, "boot_count", -1)
             val expectedWall = prefs.getLong("endTimestampMs", 0) - (prefs.getLong("elapsedEnd", 0) - elapsed)
             if (boot != prefs.getInt("bootCount", -1) || elapsed < prefs.getLong("elapsedStart", 0)) {
-                stop("reboot")
+                // Reboot survival: the session is persisted (packages + wall
+                // end). If the end is still ahead, rebase the elapsed anchors
+                // to this boot and keep enforcing; only an already-expired
+                // session is cleared. Never resurrect an expired session.
+                if (ShieldDecisionEngine.survivesReboot(prefs.getLong("endTimestampMs", 0), now)) {
+                    prefs.edit()
+                        .putLong("elapsedStart", elapsed)
+                        .putLong("elapsedEnd", elapsed + prefs.getLong("endTimestampMs", 0) - now)
+                        .putInt("bootCount", boot)
+                        .remove("tempBypassPackage").putLong("tempBypassUntilMs", 0)
+                        .commit()
+                    scheduleExpiration(prefs.getLong("endTimestampMs", 0))
+                    postNotification(prefs.getLong("endTimestampMs", 0))
+                } else {
+                    stop("expired")
+                }
             } else if (kotlin.math.abs(now - expectedWall) > 120000) {
                 stop("clock_changed")
             } else if (elapsed >= prefs.getLong("elapsedEnd", 0)) {
@@ -44,6 +59,17 @@ class FocusShieldSessionStore(context: Context) {
             tempBypassUntilMs = prefs.getLong("tempBypassUntilMs", 0),
         )
     }
+    /** BOOT_COMPLETED / service reconnect: re-arm a still-active session
+     *  (expiry alarm, ongoing notification, widget), clear an expired one.
+     *  Returns true when protection is active after the recheck. */
+    fun rearmAfterBoot(): Boolean = synchronized(lock) {
+        val state = current()
+        if (!state.active) return@synchronized false
+        scheduleExpiration(state.endTimestampMs)
+        postNotification(state.endTimestampMs)
+        refreshWidget()
+        true
+    }
     fun selectedPackages(): Set<String> = prefs.getStringSet("blockedPackages", emptySet())!!.toSet()
     fun snapshot(): Map<String, Any?> {
         val state = current()
@@ -54,6 +80,7 @@ class FocusShieldSessionStore(context: Context) {
     }
     fun start(id: String, title: String, end: Long, packages: Set<String>) = synchronized(lock) {
         require(id.isNotBlank() && end > System.currentTimeMillis() && end <= System.currentTimeMillis() + 24 * 60 * 60 * 1000) { "Invalid session duration" }
+        require(packages.isNotEmpty()) { "No blocked applications selected" }
         check(!current().active) { "A shield session is already active" }
         val saved = prefs.edit().putBoolean("active", true).putString("sessionId", id).putString("taskTitle", title.take(300))
             .putLong("elapsedStart", SystemClock.elapsedRealtime())
@@ -163,12 +190,13 @@ class FocusShieldSessionStore(context: Context) {
             "focus_shield", "Focus Shield safety controls", NotificationManager.IMPORTANCE_LOW))
         if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(context, 4400, focusIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getBroadcast(context, 4401, Intent(context, FocusShieldStopReceiver::class.java)
-            .setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // Deliberately NO end-session action here: cancelling must be hard
+        // and is only possible inside Livora itself.
         val notification = NotificationCompat.Builder(context, "focus_shield").setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Focus Shield is active").setContentText("You can end the shield at any time.")
+            .setContentTitle("Focus Shield is active")
+            .setContentText("Blocked apps and their notifications are muted until your session ends.")
             .setOngoing(true).setContentIntent(open).setTimeoutAfter((end - System.currentTimeMillis()).coerceAtLeast(1))
-            .addAction(0, "End Shield Now", stop).build()
+            .build()
         try { manager.notify(NOTIFICATION_ID, notification) } catch (_: SecurityException) { /* Screen exit remains available. */ }
     }
     // Native events update the widget without a running Flutter engine.

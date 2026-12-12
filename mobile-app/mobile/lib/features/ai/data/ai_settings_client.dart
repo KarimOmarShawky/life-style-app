@@ -84,6 +84,12 @@ abstract interface class AiSettingsClient {
   /// Records the consent to [aiEgressConsentVersion] for the account.
   Future<AiSettingsSnapshot> grantConsent();
 
+  /// Like [grantConsent], but bound to the caller's session: the write
+  /// must be refused when [sessionIsCurrent] no longer holds, so consent
+  /// given under one account can never be recorded under another.
+  Future<AiSettingsSnapshot> grantConsentForSession(
+      bool Function() sessionIsCurrent);
+
   /// Withdraws the stored consent; the assistant asks again before sending.
   Future<AiSettingsSnapshot> withdrawConsent();
 
@@ -111,6 +117,7 @@ class ApiAiSettingsClient implements AiSettingsClient {
         ),
       );
 
+  @override
   Future<AiSettingsSnapshot> grantConsentForSession(
       bool Function() sessionIsCurrent) async =>
       AiSettingsSnapshot.fromJson(await _api.request(

@@ -1,0 +1,25 @@
+# Build the Livora debug APK with Docker only — no local Flutter/Android.
+#
+#   docker compose -f docker-compose.apk.yml run --rm apk-builder
+#
+# Result: ./apk-output/app-debug.apk
+# Point it at your own API (must be HTTPS and end in /api/v1):
+#
+#   API_BASE_URL=https://your-api.example.com/api/v1 \
+#     docker compose -f docker-compose.apk.yml run --rm apk-builder
+#
+# This is separate from docker-compose.yml on purpose: that file needs the
+# private local setup (.env) for Postgres/Redis/API, and building an APK
+# should not require any of it. Debug APK only, never a signed release.
+
+services:
+  apk-builder:
+    build:
+      context: ./mobile-app
+      dockerfile: Dockerfile.apk
+      args:
+        API_BASE_URL: ${API_BASE_URL:-https://validation.invalid/api/v1}
+    environment:
+      API_BASE_URL: ${API_BASE_URL:-https://validation.invalid/api/v1}
+    volumes:
+      - ./apk-output:/output

@@ -14,6 +14,7 @@ import 'package:lifestyle_mobile/features/calendar/data/calendar_event_model.dar
 /// keyed by event id, so a change can cancel what was scheduled before. Scheduled notifications
 /// survive restarts. [rescheduleCalendarReminders] runs at app start to re-register them.
 const String _registryKey = 'calendar_reminder_registry.v1';
+const String _registryOwnerKey = 'calendar_reminder_registry.owner.v1';
 
 /// Stable notification id for a reminder: FNV-1a (32-bit), kept in the positive int32 range.
 int calendarReminderNotificationId(String reminderId) {
@@ -107,6 +108,7 @@ Future<void> removeCalendarReminder(String eventId, String reminderId) async {
 Future<void> clearCalendarReminders() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove(_registryKey);
+  await prefs.remove(_registryOwnerKey);
 }
 
 /// Called at app start. Re-registers the reminders that are still upcoming and drops the rest.
@@ -176,6 +178,17 @@ String _clockText(DateTime startAt) {
 
 Future<Map<String, _RegistryEntry>> _readRegistry() async {
   final prefs = await SharedPreferences.getInstance();
+  // Account isolation, fail closed: a registry written by another
+  // account (or a legacy untagged one while signed in) is dropped,
+  // never re-registered under the current account.
+  final currentAccount = NotificationService.currentOwner?.account;
+  final storedOwner = prefs.getString(_registryOwnerKey);
+  if ((storedOwner == null || storedOwner.isEmpty ? null : storedOwner) !=
+      currentAccount) {
+    await prefs.remove(_registryKey);
+    await prefs.remove(_registryOwnerKey);
+    return <String, _RegistryEntry>{};
+  }
   final raw = prefs.getString(_registryKey);
   final result = <String, _RegistryEntry>{};
   if (raw == null) {
@@ -201,7 +214,14 @@ Future<void> _writeRegistry(Map<String, _RegistryEntry> registry) async {
   final prefs = await SharedPreferences.getInstance();
   if (registry.isEmpty) {
     await prefs.remove(_registryKey);
+    await prefs.remove(_registryOwnerKey);
     return;
+  }
+  final currentAccount = NotificationService.currentOwner?.account;
+  if (currentAccount == null) {
+    await prefs.setString(_registryOwnerKey, '');
+  } else {
+    await prefs.setString(_registryOwnerKey, currentAccount);
   }
   final encoded = <String, Object>{
     for (final item in registry.entries) item.key: item.value.toJson(),

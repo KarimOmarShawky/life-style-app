@@ -14,8 +14,37 @@ import androidx.core.app.NotificationCompat
 class FocusNotificationListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
+        instance = this
         FocusShieldEvents.onSessionEnded = { replies.clear() }
-        FocusShieldSessionStore(this).current()
+        FocusShieldSessionStore(this).rearmAfterBoot()
+    }
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+        FocusShieldSessionStore(this).rearmAfterBoot()
+        snoozeActiveBlockedInternal()
+    }
+
+    /** Mutes a blocked package's notification until the session ends by
+     *  snoozing it; it reappears after focus instead of being deleted. */
+    private fun snoozeIfBlocked(sbn: StatusBarNotification): Boolean {
+        val store = FocusShieldSessionStore(this)
+        val state = store.current()
+        if (!state.active || sbn.packageName == packageName ||
+            sbn.packageName !in state.blockedPackages) return false
+        val duration = (state.endTimestampMs - System.currentTimeMillis())
+            .coerceAtLeast(1)
+        return try {
+            snoozeNotification(sbn.key, duration)
+            replies.remove(sbn.key)
+            FocusShieldEvents.removeNotification(sbn.key)
+            true
+        } catch (_: RuntimeException) { false }
+    }
+    internal fun snoozeActiveBlockedInternal() {
+        try {
+            activeNotifications?.forEach { snoozeIfBlocked(it) }
+        } catch (_: RuntimeException) { /* Listener not ready yet. */ }
     }
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         try { capture(sbn) } catch (_: RuntimeException) {
@@ -24,6 +53,8 @@ class FocusNotificationListenerService : NotificationListenerService() {
         }
     }
     private fun capture(sbn: StatusBarNotification) {
+        // Blocked apps: mute first, never surface content in the inbox.
+        if (snoozeIfBlocked(sbn)) return
         FocusShieldSessionStore(this).withActiveSession { sessionId -> captureActive(sbn, sessionId) }
     }
     private fun captureActive(sbn: StatusBarNotification, sessionId: String) {
@@ -56,9 +87,18 @@ class FocusNotificationListenerService : NotificationListenerService() {
         if (cached != null) FocusShieldEvents.emit(mapOf("type" to "removed", "key" to sbn.key, "sessionId" to cached.sessionId))
     }
     override fun onListenerDisconnected() { replies.clear(); super.onListenerDisconnected() }
-    override fun onDestroy() { replies.clear(); super.onDestroy() }
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        replies.clear(); super.onDestroy()
+    }
 
     companion object {
+        @Volatile private var instance: FocusNotificationListenerService? = null
+
+        /** Snoozes already-visible blocked notifications at session start. */
+        fun snoozeActiveBlocked() {
+            instance?.snoozeActiveBlockedInternal()
+        }
         private data class CachedReply(val sessionId: String, val action: Notification.Action?, val capturedAt: Long)
         private val replies = BoundedMemoryCache<String, CachedReply>(100)
         private const val MAX_REPLY_AGE_MS = 5 * 60 * 1000L

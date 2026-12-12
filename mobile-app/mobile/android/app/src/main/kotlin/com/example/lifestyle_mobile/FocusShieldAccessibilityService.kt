@@ -32,12 +32,44 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             cachedState = it
         }
 
+    private val recheckHandler = Handler(Looper.getMainLooper())
+    private val recheck = object : Runnable {
+        override fun run() {
+            // Backstop: an already-foreground blocked app produces no new
+            // window event, so re-enforce periodically during the session.
+            val state = currentState()
+            if (state.active) {
+                foregroundPackage?.let { enforcePackage(it) }
+                recheckHandler.postDelayed(this, RECHECK_MS)
+            }
+        }
+    }
+    private fun armRecheck() {
+        recheckHandler.removeCallbacks(recheck)
+        if (currentState().active) recheckHandler.postDelayed(recheck, RECHECK_MS)
+    }
+
     override fun onServiceConnected() {
         instance = this
         getSharedPreferences("focus_shield_prefs", Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(prefsListener)
+        // Rebind after reboot/process death: re-arm a surviving session,
+        // clear an expired one, then enforce the current foreground app.
+        FocusShieldSessionStore(this).rearmAfterBoot()
         applyPackageFilter()
-        FocusShieldSessionStore(this).current()
+        foregroundPackage = rootInActiveWindow?.packageName?.toString()
+        foregroundPackage?.let { enforcePackage(it) }
+        armRecheck()
+    }
+
+    /** Immediate enforcement against whatever is foreground right now. */
+    internal fun enforceForegroundNowInternal() {
+        cachedState = null
+        applyPackageFilter()
+        foregroundPackage = rootInActiveWindow?.packageName?.toString()
+            ?: foregroundPackage
+        foregroundPackage?.let { enforcePackage(it) }
+        armRecheck()
     }
 
     /**
@@ -63,7 +95,8 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             foregroundPackage = event.packageName?.toString()
         }
-        if (!state.active) { lastEvents.clear(); return }
+        if (!state.active) { lastEvents.clear(); recheckHandler.removeCallbacks(recheck); return }
+        armRecheck()
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = foregroundPackage ?: return
         enforcePackage(packageName)
@@ -94,6 +127,10 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         } catch (_: RuntimeException) { /* HOME already provided the safe exit. Never loop or crash. */ }
     }
     override fun onInterrupt() { lastEvents.clear() }
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        recheckHandler.removeCallbacks(recheck)
+        return super.onUnbind(intent)
+    }
     override fun onDestroy() {
         if (instance === this) {
             instance = null
@@ -113,6 +150,13 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         fun refreshPackageFilter() {
             instance?.applyPackageFilter()
         }
+
+        /** Evicts an already-foreground blocked app at session start. */
+        fun enforceForegroundNow() {
+            instance?.enforceForegroundNowInternal()
+        }
+
+        private const val RECHECK_MS = 5000L
 
         // Deliberately a STRONG reference: the system keeps a bound
         // accessibility service alive through its binder, which does not

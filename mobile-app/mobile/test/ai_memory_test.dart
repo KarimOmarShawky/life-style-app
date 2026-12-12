@@ -79,6 +79,11 @@ class _FakeSettings implements AiSettingsClient {
   Future<AiSettingsSnapshot> grantConsent() async => current;
 
   @override
+  Future<AiSettingsSnapshot> grantConsentForSession(
+          bool Function() sessionIsCurrent) async =>
+      current;
+
+  @override
   Future<AiSettingsSnapshot> withdrawConsent() async => current;
 
   @override
@@ -93,8 +98,7 @@ class _FakeMemories implements AiMemoryClient {
     List<AiMemory> items, {
     this.available = true,
     this.failLoads = 0,
-    this.createError,
-  }) : items = [...items];
+  }) : createError = null, items = [...items];
 
   final List<AiMemory> items;
   final bool available;
@@ -440,7 +444,7 @@ void main() {
         httpClient: MockClient((request) async {
           final Object data;
           if (request.method == 'GET') {
-            data = {'items': [], 'available': true};
+            data = {'items': <dynamic>[], 'available': true};
           } else if (request.method == 'POST') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             created.add('${body['kind']}:${body['content']}');
@@ -539,7 +543,7 @@ void main() {
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
-              jsonEncode({'success': true, 'data': {'items': [], 'available': true}}),
+              jsonEncode({'success': true, 'data': {'items': <dynamic>[], 'available': true}}),
               200,
               headers: {'content-type': 'application/json'},
             );

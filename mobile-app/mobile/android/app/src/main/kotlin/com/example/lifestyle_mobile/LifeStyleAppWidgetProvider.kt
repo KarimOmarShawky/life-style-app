@@ -20,7 +20,7 @@ class LifeStyleAppWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val action = intent.action
-        if (action == Intent.ACTION_BOOT_COMPLETED) FocusShieldSessionStore(context).stop("reboot")
+        if (action == Intent.ACTION_BOOT_COMPLETED) FocusShieldSessionStore(context).rearmAfterBoot()
         if (action != null && action in REDRAW_ACTIONS) updateAll(context)
     }
     companion object {

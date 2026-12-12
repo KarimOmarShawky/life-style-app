@@ -10,7 +10,7 @@ class FocusShieldStopReceiver : BroadcastReceiver() {
         when (intent.action) {
             FocusShieldSessionStore.ACTION_EXPIRE -> store.current()
             FocusShieldSessionStore.ACTION_STOP -> store.stop("manual")
-            Intent.ACTION_BOOT_COMPLETED -> store.stop("reboot")
+            Intent.ACTION_BOOT_COMPLETED -> store.rearmAfterBoot()
         }
     }
 }

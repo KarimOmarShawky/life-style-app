@@ -19,6 +19,22 @@ const defaultBlockedPackages = <String>{
   'com.facebook.mlite',
 };
 
+/// Selection used when a shield starts. An empty user selection is seeded
+/// from [defaultBlockedPackages] intersected with installed apps, so a
+/// focus session never silently blocks nothing. A non-empty user
+/// selection is respected exactly as picked.
+Set<String> seedBlockedPackages(
+    Set<String> selected, Iterable<String> installedPackages) {
+  if (selected.isNotEmpty) return {...selected};
+  final installed = installedPackages.toSet();
+  return defaultBlockedPackages.where(installed.contains).toSet();
+}
+
+/// A persisted session survives reboot iff its wall-clock end is still in
+/// the future. Expired sessions are cleared, never resurrected.
+bool shieldSessionSurvivesReboot(int endTimestampMs, int nowMs) =>
+    endTimestampMs > nowMs;
+
 int calculateBrainClarityScore(int attempts) =>
     math.max(0, 100 - 10 * math.max(0, attempts));
 

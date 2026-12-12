@@ -34,8 +34,9 @@ class FocusData {
       this.lastInterceptPackage,
       this.platformError})
       : ledger = ledger ?? XpLedger(),
-        // No suggested or pre-filled applications: the list starts empty and
-        // only ever contains what the user picked in the Focus tab.
+        // Starts empty in storage; beginTimer seeds it from the default
+        // distracting apps that are actually installed, and refuses to
+        // start a shield that would block nothing.
         blockedPackages = blockedPackages ?? const <String>{};
   final XpLedger ledger;
   final List<FocusSessionRecord> history;
@@ -287,16 +288,38 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
             if (permissions['accessibility'] != true) {
               throw StateError('Accessibility access is off.');
             }
+            var packages = data.blockedPackages;
+            if (packages.isEmpty) {
+              final installed = await platform.invoke('getInstalledApps');
+              final names = ((installed['apps'] as List?) ?? const [])
+                  .whereType<Map<dynamic, dynamic>>()
+                  .map((app) => app['packageName'])
+                  .whereType<String>();
+              packages = seedBlockedPackages(packages, names);
+              if (packages.isNotEmpty) {
+                await _save(
+                    state.requireValue.copyWith(blockedPackages: packages));
+              }
+            }
+            if (packages.isEmpty) {
+              // Never start a shield that blocks nothing silently.
+              throw StateError(
+                  'No blocked apps selected. Pick apps in the Detox panel first.');
+            }
             final result = await platform.invoke('startShield', {
               'sessionId': id,
               'taskTitle': taskTitle,
               'endTimestampMs':
                   _startedAt!.millisecondsSinceEpoch + seconds * 1000,
-              'blockedPackages': data.blockedPackages.toList(),
+              'blockedPackages': packages.toList(),
             });
             final shield = ShieldState.fromJson(result);
             _startedWithShield = shield.active;
-            await _save(state.requireValue.copyWith(shield: shield));
+            await _save(state.requireValue.copyWith(
+                shield: shield,
+                platformError: permissions['notificationListener'] == true
+                    ? null
+                    : 'Notification access is off, so blocked-app notifications cannot be muted during focus.'));
           } catch (_) {
             state = AsyncData(data.copyWith(
                 platformError:

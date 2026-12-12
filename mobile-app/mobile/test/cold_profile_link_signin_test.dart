@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,9 +8,6 @@ import 'package:http/testing.dart';
 import 'package:lifestyle_mobile/data/api_client.dart';
 import 'package:lifestyle_mobile/data/core_providers.dart';
 import 'package:lifestyle_mobile/app.dart';
-import 'package:lifestyle_mobile/features/more/presentation/more_screen.dart';
-import 'package:lifestyle_mobile/features/analytics/presentation/analytics_screen.dart';
-import 'package:lifestyle_mobile/features/onboarding/onboarding_screen.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/auth_screen.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/profile_screen.dart';
 import 'package:lifestyle_mobile/features/focus_shield/home_widget_sync.dart';
@@ -20,12 +15,9 @@ import 'package:lifestyle_mobile/features/digital_detox/detox_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lifestyle_mobile/data/session_tokens.dart';
 import 'package:lifestyle_mobile/data/token_store.dart';
-import 'package:lifestyle_mobile/features/ai/data/ai_reports_client.dart';
-import 'package:lifestyle_mobile/features/ai/presentation/ai_report_sheet.dart';
 import 'package:lifestyle_mobile/features/auth/data/auth_repository.dart';
 import 'package:lifestyle_mobile/features/auth/data/user_model.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
-import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 
 // Regression test using LifeStyleApp with fake auth and mocked HTTP. MoreScreen
 // and the profile route are pushed programmatically; real device delivery still

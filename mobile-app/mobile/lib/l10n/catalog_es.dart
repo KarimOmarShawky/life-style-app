@@ -917,4 +917,10 @@ const Map<String, String> esCatalog = {
   'aiAgeDecline': 'Tengo menos de 18',
   'aiAgeDeclined':
       'Las funciones de IA están disponibles a partir de los 18 años. El resto de la app funciona como siempre.',
+  'sessionChanged': 'Tu sesión cambió.',
+  'sessionChangedRetry': 'Tu sesión cambió. Inténtalo de nuevo después de iniciar sesión.',
+  'invalidProfileResponse': 'El servidor devolvió una respuesta de perfil no válida.',
+  'invalidExportResponse': 'El servidor devolvió una respuesta de exportación no válida.',
+  'invalidAuthResponse': 'El servidor devolvió una respuesta de autenticación no válida.',
+  'couldNotConnect': 'No se pudo conectar con Livora. Revisa tu conexión e inténtalo de nuevo.',
 };

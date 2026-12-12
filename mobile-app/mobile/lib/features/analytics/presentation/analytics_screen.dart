@@ -7,6 +7,7 @@ import 'package:lifestyle_mobile/features/ai/data/ai_reports_client.dart';
 import 'package:lifestyle_mobile/features/ai/data/ai_service.dart';
 import 'package:lifestyle_mobile/features/ai/presentation/ai_report_sheet.dart';
 import 'package:lifestyle_mobile/features/analytics/data/analytics_models.dart';
+import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 import 'package:lifestyle_mobile/features/habits/state/habits_provider.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 
@@ -38,6 +39,12 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   bool _analysisFromAi = false;
   int _selectedRangeIndex = 0;
 
+  /// Account the visible summary belongs to. Analytics are account-owned:
+  /// if the session changes under this screen (logout/login on a shared
+  /// phone), the old account's numbers must never stay on screen.
+  String? _summaryAccount;
+  String? _loadingAccount;
+
   @override
   void initState() {
     super.initState();
@@ -45,21 +52,37 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   }
 
   Future<void> _load() async {
+    final account = ref.read(authProvider).asData?.value?.id;
+    // No account yet (session still restoring): the auth listener in
+    // build loads once the account arrives. Never request account data
+    // without knowing whose it is.
+    if (account == null) return;
+    _loadingAccount = account;
     setState(() {
       _loading = true;
       _error = null;
+      // Never keep another account's numbers visible while reloading.
+      if (_summaryAccount != account) {
+        _summary = null;
+        _analysisResult = null;
+      }
     });
     try {
       final summary = await ref
           .read(analyticsRepositoryProvider)
           .getAnalytics(days: _ranges[_selectedRangeIndex].days);
       if (!mounted) return;
+      // The account changed while the request was in flight: discard the
+      // previous account's summary instead of showing it to the new one.
+      if (ref.read(authProvider).asData?.value?.id != account) return;
       setState(() {
         _summary = summary;
+        _summaryAccount = account;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
+      if (ref.read(authProvider).asData?.value?.id != account) return;
       final l10n = AppLocalizations.of(context);
       setState(() {
         _error = l10n.isArabic
@@ -206,9 +229,27 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Account switch under a surviving route: drop the old account's
+    // summary at once and re-request under the new account.
+    ref.listen(authProvider, (previous, next) {
+      final account = next.asData?.value?.id;
+      if (account == _summaryAccount || account == _loadingAccount) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _summary = null;
+          _summaryAccount = null;
+          _analysisResult = null;
+          _loading = account != null;
+        });
+        if (account != null) _load();
+      });
+    });
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final summary = _summary;
+    // Belt and braces: never render a summary owned by another account.
+    final currentAccount = ref.watch(authProvider).asData?.value?.id;
+    final summary = _summaryAccount == currentAccount ? _summary : null;
 
     return Scaffold(
       appBar: AppBar(

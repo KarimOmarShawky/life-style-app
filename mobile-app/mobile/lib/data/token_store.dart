@@ -136,7 +136,9 @@ class SecureTokenStore implements SessionBoundTokenStore {
           return false;
         }
         if (actual.accessToken != expected.accessToken ||
-            actual.refreshToken != expected.refreshToken) return false;
+            actual.refreshToken != expected.refreshToken) {
+          return false;
+        }
         _check(valid);
         if (replacement == null) {
           await _storage.delete(key: storageKey);

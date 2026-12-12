@@ -559,6 +559,10 @@ const Map<String, String> enCatalog = {
   'shieldEnableBody':
       'During focus, Livora can bring you back from your selected apps and keep supported messaging notifications (never SMS) in a temporary in-app inbox — never sent to AI, cleared when the session ends. Permissions are optional and can be revoked anytime.',
   'shieldEnable': 'Enable',
+  'shieldBlockTitle': 'You are in focus time',
+  'shieldBlockBody':
+      'This app is blocked until your focus session ends. Notifications from blocked apps are muted. To end the session, open Livora and cancel it from inside.',
+  'shieldBlockBack': 'Back to focus',
   'shieldSelectedAppsTitle': 'Selected applications',
   'shieldSelectedAppsEmpty':
       'No applications selected yet. Pick them once in the Focus tab; the same list is shared here.',
@@ -887,4 +891,10 @@ const Map<String, String> enCatalog = {
   'aiAgeDecline': "I'm under 18",
   'aiAgeDeclined':
       'AI features are available from age 18. The rest of the app works as usual.',
+  'sessionChanged': 'Your session changed.',
+  'sessionChangedRetry': 'Your session changed. Please retry after signing in.',
+  'invalidProfileResponse': 'The server returned an invalid profile response.',
+  'invalidExportResponse': 'The server returned an invalid export response.',
+  'invalidAuthResponse': 'The server returned an invalid authentication response.',
+  'couldNotConnect': 'Could not connect to Livora. Check your connection and try again.',
 };

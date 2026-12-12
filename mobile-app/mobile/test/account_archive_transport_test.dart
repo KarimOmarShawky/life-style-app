@@ -47,7 +47,7 @@ class _DelayedReadTokens extends MemoryTokenStore {
   Future<SessionTokens?> readRaw() async {
     started.complete();
     await release.future;
-    return tokens;
+    return this.tokens;
   }
 }
 

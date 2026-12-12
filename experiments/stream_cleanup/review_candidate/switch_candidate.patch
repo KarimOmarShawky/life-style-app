@@ -1,0 +1,51 @@
+--- a/mobile-app/mobile/lib/features/ai/data/ai_transport.dart
++++ b/mobile-app/mobile/lib/features/ai/data/ai_transport.dart
+@@ -1,5 +1,6 @@
+ import 'dart:async';
+ import 'dart:convert';
++import 'dart:developer' as developer;
+ 
+ import 'package:lifestyle_mobile/data/api_client.dart';
+ import 'package:lifestyle_mobile/data/managed_stream_forwarder.dart';
+@@ -320,6 +321,8 @@
+         StreamSubscription<String>? upstream;
+         Completer<void>? attaching;
+         Future<void>? switching;
++        Object? switchCleanupError;
++        StackTrace? switchCleanupStack;
+         var cancelled = false;
+         var finished = false;
+         var paused = false;
+@@ -350,7 +353,20 @@
+               if (previous != null) await previous.cancel();
+               if (!cancelled && !finished) attach(fallback);
+             }).catchError((Object failure, StackTrace failureStack) {
+-              finish(failure, failureStack);
++              if (cancelled) {
++                // Preserve the first failure for an explicit canceller without
++                // creating an unobserved failed switching future.
++                switchCleanupError ??= failure;
++                switchCleanupStack ??= failureStack;
++                return;
++              }
++              try {
++                developer.log('AI stream cleanup failed',
++                    name: 'ai.transport.switch_cleanup.failure');
++              } catch (_) {
++                // A diagnostic must not replace the stream outcome.
++              }
++              finish(const AiTransportException('stream_failed'));
+             });
+             return;
+           }
+@@ -448,6 +464,10 @@
+             if (pendingAttach != null) await pendingAttach.future;
+             final pendingSwitch = switching;
+             if (pendingSwitch != null) await pendingSwitch;
++            final switchError = switchCleanupError;
++            if (switchError != null) {
++              Error.throwWithStackTrace(switchError, switchCleanupStack!);
++            }
+             await upstream?.cancel();
+           },
+         );

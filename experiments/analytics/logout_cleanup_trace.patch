@@ -1,0 +1,68 @@
+--- a/mobile-app/mobile/lib/features/auth/state/auth_provider.dart
++++ b/mobile-app/mobile/lib/features/auth/state/auth_provider.dart
+@@ -265,14 +265,19 @@
+     try {
+       await _serializeAuth(() async {
+       try {
++        print('TRACE repository_logout start');
+         await ref.read(authRepositoryProvider).logout();
++        print('TRACE repository_logout returned');
+       } finally {
+         // Revoke account-driven widget sync before clearing its native snapshot.
+         state = const AsyncData(null);
+         try {
++          print('TRACE shield_stop start');
+           await MethodChannelFocusShieldPlatform().invoke('stopShield');
++          print('TRACE shield_stop returned');
+         } catch (_) {/* Native support is optional. */}
+         try {
++          print('TRACE widget_clear start');
+           await MethodChannelFocusShieldPlatform().invoke('updateHomeWidget', {
+             'clarityScore': null,
+             'level': 1,
+@@ -280,16 +285,23 @@
+             'pendingTasksCount': 0,
+             'topTaskTitles': <String>[],
+           });
++          print('TRACE widget_clear returned');
+         } catch (_) {/* Native support is optional. */}
+         try {
++          print('TRACE subscription_reminders_clear start');
+           await SubscriptionReminders.clear();
++          print('TRACE subscription_reminders_clear returned');
+         } catch (_) {
+           /* Sign-out must still clear credentials if native cleanup fails. */
+         }
+         // Reminders and the notification plan belong to this account (G2).
+         try {
++          print('TRACE notification_clear start');
+           await NotificationScheduler.instance.clear();
++          print('TRACE notification_clear returned');
++          print('TRACE calendar_clear start');
+           await clearCalendarReminders();
++          print('TRACE calendar_clear returned');
+         } catch (_) {
+           /* Sign-out must still clear credentials if this cleanup fails. */
+         }
+@@ -297,15 +309,21 @@
+         // per-account key on the device (server proxy); only its failure
+         // circuit breaker is reset for the next session.
+         try {
++          print('TRACE detox_store_clear start');
+           if (account != null) await SecureDetoxStore(account).clear();
++          print('TRACE detox_store_clear returned');
+         } finally {
+           try {
++            print('TRACE retired_cleanup_wait start');
+             await cleanup;
++            print('TRACE retired_cleanup_wait returned');
+             if (cleanupError != null) {
+               Error.throwWithStackTrace(cleanupError!, cleanupStack!);
+             }
+           } finally {
++            print('TRACE ai_reset start');
+             ref.read(signOutAiServiceProvider).resetFailureCount();
++            print('TRACE ai_reset returned');
+           }
+         }
+       }

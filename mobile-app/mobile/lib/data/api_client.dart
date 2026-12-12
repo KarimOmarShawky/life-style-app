@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:lifestyle_mobile/core/archive/archive_cancellation.dart';
 import 'package:lifestyle_mobile/core/archive/archive_verifier.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
+import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 
 import 'package:http/http.dart' as http;
 

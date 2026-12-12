@@ -118,7 +118,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final account = _historyAccount;
     final generation = _historySession;
     if (account == null || generation == null ||
-        !_sessionCurrent(account, generation)) return null;
+        !_sessionCurrent(account, generation)) {
+      return null;
+    }
     try {
       final settings = await ref.read(aiSettingsClientProvider).fetch();
       if (!_sessionCurrent(account, generation)) return null;
@@ -144,6 +146,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
       _consentedToEgress = true;
       return true;
     }
+    if (!mounted) return false;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -168,9 +171,7 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     if (settings != null && settings.canRecordConsent) {
       try {
         final client = ref.read(aiSettingsClientProvider);
-        final stored = client is ApiAiSettingsClient
-            ? await client.grantConsentForSession(valid)
-            : throw StateError('Session-bound settings client required');
+        final stored = await client.grantConsentForSession(valid);
         if (valid()) setState(() => _settings = stored);
       } on Object {
         // Kept for this screen only; the next visit asks again.
@@ -193,10 +194,12 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final account = _historyAccount;
     final generation = _historySession;
     if (account == null || generation == null ||
-        !_sessionCurrent(account, generation)) return;
+        !_sessionCurrent(account, generation)) {
+      return;
+    }
     bool valid() => _sessionCurrent(account, generation);
     final draft = await showAiMemoryEditor(context, content: text);
-    if (draft == null || !valid()) return;
+    if (draft == null || !valid() || !mounted) return;
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -227,7 +230,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final account = _historyAccount;
     final generation = _historySession;
     if (account == null || generation == null ||
-        !_sessionCurrent(account, generation)) return;
+        !_sessionCurrent(account, generation)) {
+      return;
+    }
     if (enable) {
       final l10n = AppLocalizations.of(context);
       final agreed = await showDialog<bool>(
@@ -292,7 +297,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final account = _historyAccount;
     final generation = _historySession;
     if (account == null || generation == null ||
-        !_sessionCurrent(account, generation)) return;
+        !_sessionCurrent(account, generation)) {
+      return;
+    }
     final snapshot = List<ChatMessage>.of(_messages);
     _historyTail = _historyTail.then((_) => _historyStore.save(account, snapshot));
   }
@@ -323,7 +330,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final account = _historyAccount;
     final authGeneration = _historySession;
     if (text.isEmpty || _isGenerating || !_historyLoaded || account == null ||
-        authGeneration == null || !_sessionCurrent(account, authGeneration)) return;
+        authGeneration == null || !_sessionCurrent(account, authGeneration)) {
+      return;
+    }
     bool valid() => _sessionCurrent(account, authGeneration);
     final l10n = AppLocalizations.of(context);
     final clientLocale = Localizations.localeOf(context).toLanguageTag();
@@ -475,7 +484,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
               final account = _historyAccount;
               final generation = _historySession;
               if (account == null || generation == null ||
-                  !_sessionCurrent(account, generation) || !_historyLoaded) return;
+                  !_sessionCurrent(account, generation) || !_historyLoaded) {
+                return;
+              }
               _streamGeneration++;
               _streamSub?.cancel();
               setState(() {
@@ -633,11 +644,13 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      l10n.aiThinkingMessage,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.outline,
+                    Flexible(
+                      child: Text(
+                        l10n.aiThinkingMessage,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: theme.colorScheme.outline,
+                        ),
                       ),
                     ),
                   ],

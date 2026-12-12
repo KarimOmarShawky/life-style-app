@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lifestyle_mobile/data/api_client.dart';
+import 'package:lifestyle_mobile/data/notification_owner_guard.dart';
 import 'package:lifestyle_mobile/data/notification_service.dart';
 import 'package:lifestyle_mobile/features/timer/data/timer_sessions_repository.dart';
 import 'package:lifestyle_mobile/features/timer/presentation/focus_history_screen.dart';
@@ -161,13 +162,19 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen> {
     );
   }
 
+  // Timer preferences are per account: the next account on this
+  // phone must not inherit this account's ambient/song choice.
+  // Legacy un-namespaced keys are deliberately not read.
+  String _accountKey(String base) => accountPrefKey(
+      base, NotificationService.currentOwner?.account ?? 'guest');
+
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
     setState(() {
-      _selectedAmbient = prefs.getString(_prefAmbient) ?? 'quiet';
-      _songPath = prefs.getString(_prefSongPath);
-      _songName = prefs.getString(_prefSongName);
+      _selectedAmbient = prefs.getString(_accountKey(_prefAmbient)) ?? 'quiet';
+      _songPath = prefs.getString(_accountKey(_prefSongPath));
+      _songName = prefs.getString(_accountKey(_prefSongName));
       if (_selectedAmbient == 'music' && _songPath == null) {
         _selectedAmbient = 'quiet';
       }
@@ -176,14 +183,14 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen> {
 
   Future<void> _savePrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefAmbient, _selectedAmbient);
+    await prefs.setString(_accountKey(_prefAmbient), _selectedAmbient);
     final path = _songPath;
     if (path == null) {
-      await prefs.remove(_prefSongPath);
-      await prefs.remove(_prefSongName);
+      await prefs.remove(_accountKey(_prefSongPath));
+      await prefs.remove(_accountKey(_prefSongName));
     } else {
-      await prefs.setString(_prefSongPath, path);
-      await prefs.setString(_prefSongName, _songName ?? '');
+      await prefs.setString(_accountKey(_prefSongPath), path);
+      await prefs.setString(_accountKey(_prefSongName), _songName ?? '');
     }
   }
 

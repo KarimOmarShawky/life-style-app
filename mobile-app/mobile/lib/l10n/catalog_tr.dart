@@ -888,4 +888,10 @@ const Map<String, String> trCatalog = {
   'aiAgeDecline': '18 yaşından küçüğüm',
   'aiAgeDeclined':
       'Yapay zekâ özellikleri 18 yaşından itibaren kullanılabilir. Uygulamanın geri kalanı her zamanki gibi çalışır.',
+  'sessionChanged': 'Oturumunuz değişti.',
+  'sessionChangedRetry': 'Oturumunuz değişti. Giriş yaptıktan sonra tekrar deneyin.',
+  'invalidProfileResponse': 'Sunucu geçersiz bir profil yanıtı döndürdü.',
+  'invalidExportResponse': 'Sunucu geçersiz bir dışa aktarma yanıtı döndürdü.',
+  'invalidAuthResponse': 'Sunucu geçersiz bir kimlik doğrulama yanıtı döndürdü.',
+  'couldNotConnect': 'Livora\'ya bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
 };

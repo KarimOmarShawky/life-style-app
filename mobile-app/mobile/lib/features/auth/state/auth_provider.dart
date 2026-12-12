@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:lifestyle_mobile/features/digital_detox/detox_platform.dart';
 import 'package:lifestyle_mobile/features/focus_shield/focus_shield_platform.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:lifestyle_mobile/features/onboarding/onboarding_store.dart';
 import 'package:lifestyle_mobile/data/retired_wallet_cleanup.dart';
 import 'package:lifestyle_mobile/features/money/data/subscription_reminders.dart';
 import 'package:lifestyle_mobile/data/notification_scheduler.dart';
+import 'package:lifestyle_mobile/data/notification_service.dart';
 import 'package:lifestyle_mobile/features/calendar/data/calendar_reminder_notifications.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>(
@@ -115,8 +117,12 @@ class AuthController extends AsyncNotifier<AppUser?> {
   }
 
   @override
-  Future<AppUser?> build() =>
-      _serializeAuth(() => ref.read(authRepositoryProvider).restoreSession());
+  Future<AppUser?> build() => _serializeAuth(() async {
+        final user = await ref.read(authRepositoryProvider).restoreSession();
+        // Notification ownership follows the restored account.
+        unawaited(NotificationService.setCurrentOwner(user?.id));
+        return user;
+      });
 
   Future<void> signIn({required String email, required String password}) =>
       _authenticate(
@@ -146,6 +152,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
       if (generation != _authGeneration) return;
       _signingOut = false;
       state = result;
+      unawaited(NotificationService.setCurrentOwner(result.asData?.value.id));
     }).whenComplete(() {
       _pendingAuthTransitions--;
     });
@@ -264,51 +271,61 @@ class AuthController extends AsyncNotifier<AppUser?> {
     });
     try {
       await _serializeAuth(() async {
-      try {
-        await ref.read(authRepositoryProvider).logout();
-      } finally {
-        // Revoke account-driven widget sync before clearing its native snapshot.
-        state = const AsyncData(null);
         try {
-          await MethodChannelFocusShieldPlatform().invoke('stopShield');
-        } catch (_) {/* Native support is optional. */}
-        try {
-          await MethodChannelFocusShieldPlatform().invoke('updateHomeWidget', {
-            'clarityScore': null,
-            'level': 1,
-            'xp': 0,
-            'pendingTasksCount': 0,
-            'topTaskTitles': <String>[],
-          });
-        } catch (_) {/* Native support is optional. */}
-        try {
-          await SubscriptionReminders.clear();
-        } catch (_) {
-          /* Sign-out must still clear credentials if native cleanup fails. */
-        }
-        // Reminders and the notification plan belong to this account (G2).
-        try {
-          await NotificationScheduler.instance.clear();
-          await clearCalendarReminders();
-        } catch (_) {
-          /* Sign-out must still clear credentials if this cleanup fails. */
-        }
-        // Also clear account-specific focus data. The AI assistant keeps no
-        // per-account key on the device (server proxy); only its failure
-        // circuit breaker is reset for the next session.
-        try {
-          if (account != null) await SecureDetoxStore(account).clear();
+          await ref.read(authRepositoryProvider).logout();
         } finally {
+          // Revoke account-driven widget sync before clearing its native snapshot.
+          state = const AsyncData(null);
           try {
-            await cleanup;
-            if (cleanupError != null) {
-              Error.throwWithStackTrace(cleanupError!, cleanupStack!);
-            }
+            await MethodChannelFocusShieldPlatform().invoke('stopShield');
+          } catch (_) {/* Native support is optional. */}
+          try {
+            await MethodChannelFocusShieldPlatform()
+                .invoke('updateHomeWidget', {
+              'clarityScore': null,
+              'level': 1,
+              'xp': 0,
+              'pendingTasksCount': 0,
+              'topTaskTitles': <String>[],
+            });
+          } catch (_) {/* Native support is optional. */}
+          try {
+            await SubscriptionReminders.clear();
+          } catch (_) {
+            /* Sign-out must still clear credentials if native cleanup fails. */
+          }
+          // Reminders and the notification plan belong to this account (G2).
+          try {
+            await NotificationScheduler.instance.clear();
+            await clearCalendarReminders();
+            // Remove every pending and already-visible notification of
+            // this account, including legacy untagged ones the plan
+            // no longer knows about. Nothing of A may remain for B.
+            await NotificationService.instance.cancelAll();
+          } catch (_) {
+            /* Sign-out must still clear credentials if this cleanup fails. */
           } finally {
-            ref.read(signOutAiServiceProvider).resetFailureCount();
+            // From here on, notification actions fail closed.
+            try {
+              unawaited(NotificationService.setCurrentOwner(null));
+            } catch (_) {/* Owner tag also expires by generation. */}
+          }
+          // Also clear account-specific focus data. The AI assistant keeps no
+          // per-account key on the device (server proxy); only its failure
+          // circuit breaker is reset for the next session.
+          try {
+            if (account != null) await SecureDetoxStore(account).clear();
+          } finally {
+            try {
+              await cleanup;
+              if (cleanupError != null) {
+                Error.throwWithStackTrace(cleanupError!, cleanupStack!);
+              }
+            } finally {
+              ref.read(signOutAiServiceProvider).resetFailureCount();
+            }
           }
         }
-      }
       });
     } finally {
       _pendingSignOuts--;
@@ -327,6 +344,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
       if (generation != _authGeneration) return;
       _signingOut = false;
       state = result;
+      unawaited(NotificationService.setCurrentOwner(result.asData?.value?.id));
     }).whenComplete(() {
       _pendingAuthTransitions--;
     });

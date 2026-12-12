@@ -887,4 +887,10 @@ const Map<String, String> enCatalog = {
   'aiAgeDecline': "I'm under 18",
   'aiAgeDeclined':
       'AI features are available from age 18. The rest of the app works as usual.',
+  'sessionChanged': 'Your session changed.',
+  'sessionChangedRetry': 'Your session changed. Please retry after signing in.',
+  'invalidProfileResponse': 'The server returned an invalid profile response.',
+  'invalidExportResponse': 'The server returned an invalid export response.',
+  'invalidAuthResponse': 'The server returned an invalid authentication response.',
+  'couldNotConnect': 'Could not connect to Livora. Check your connection and try again.',
 };

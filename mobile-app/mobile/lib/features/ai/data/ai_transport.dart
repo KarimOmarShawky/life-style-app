@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:lifestyle_mobile/data/api_client.dart';
+import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:lifestyle_mobile/data/managed_stream_forwarder.dart';
 import 'package:lifestyle_mobile/features/ai/data/text_limits.dart';
 
@@ -160,18 +161,18 @@ class BackendAiTransport implements AiTransport, AiAssistantTurnTransport {
       required Duration timeout,
       bool Function()? sessionIsCurrent}) {
     if (sessionIsCurrent != null && !sessionIsCurrent()) {
-      throw const ApiException(
+      throw ApiException(
           statusCode: 401,
           code: 'SESSION_CHANGED',
-          message: 'Your session changed.');
+          message: AppLocalizations.device.sessionChanged);
     }
     final gateway = _gateway;
     if (sessionIsCurrent != null) {
       if (gateway is! ApiClientAiGateway) {
-        throw const ApiException(
+        throw ApiException(
             statusCode: 401,
             code: 'SESSION_CHANGED',
-            message: 'Your session changed.');
+            message: AppLocalizations.device.sessionChanged);
       }
       return gateway.postEventStreamForSession(path,
           body: body, timeout: timeout, sessionIsCurrent: sessionIsCurrent);

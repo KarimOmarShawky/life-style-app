@@ -62,3 +62,6 @@ mobile-app/mobile/android/app/key.properties
 
 # JVM heap dumps can contain signing credentials; never source artifacts.
 *.hprof
+
+# Docker APK builder output
+apk-output/

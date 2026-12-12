@@ -65,6 +65,14 @@ class _FakeSettings implements AiSettingsClient {
   }
 
   @override
+  Future<AiSettingsSnapshot> grantConsentForSession(
+      bool Function() sessionIsCurrent) async {
+    // Fail closed like the real client: a stale session records nothing.
+    if (!sessionIsCurrent()) throw StateError('stale session');
+    return grantConsent();
+  }
+
+  @override
   Future<AiSettingsSnapshot> withdrawConsent() async {
     return current = _snapshot();
   }
@@ -154,7 +162,9 @@ Future<void> _pump(
   WidgetTester tester, {
   required _FakeSettings settings,
   required _Gateway gateway,
-  bool guardedGateway = false,
+  // Production sends only through the session-bound gateway, so the
+  // tests do too; the scripted events ride the fake SSE client.
+  bool guardedGateway = true,
   bool useAppData = false,
   String locale = 'en',
   double textScale = 1,
@@ -221,19 +231,36 @@ Future<void> _pump(
       ),
     ),
   ));
-  await tester.pumpAndSettle();
+  await _settle(tester);
+}
+
+/// Bounded waiting: while a reply streams, the thinking indicator
+/// animates forever, so pumpAndSettle can never settle. Pump in small
+/// steps (letting real async stream work progress) for at least two
+/// fake seconds (dialogs, snack bars), then until generation finishes.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 200; i++) {
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await tester.pump(const Duration(milliseconds: 50));
+    if (i >= 40 &&
+        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+  }
+  await tester.pump();
 }
 
 Future<void> _send(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.tap(find.byIcon(Icons.send_rounded));
-  await tester.pumpAndSettle();
+  await _settle(tester);
 }
 
 /// Lets a snack bar time out so it no longer covers the input row.
 Future<void> _dismissSnackBar(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
-  await tester.pumpAndSettle();
+  await _settle(tester);
 }
 
 String _denial(String reason) =>
@@ -272,7 +299,7 @@ void main() {
     expect(find.text(_en.aiEgressTitle), findsOneWidget);
     expect(gateway.paths, isEmpty);
     await tester.tap(find.text(_en.aiEgressAgree));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(settings.grants, 1);
     expect(find.text('Hello!'), findsOneWidget);
 
@@ -289,7 +316,7 @@ void main() {
 
     await _send(tester, 'Hi');
     await tester.tap(find.text(_en.cancel));
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     expect(gateway.paths, isEmpty);
     expect(settings.grants, 0);
@@ -318,7 +345,7 @@ void main() {
 
       await _send(tester, 'Hi');
       await tester.tap(find.text(_en.aiEgressAgree));
-      await tester.pumpAndSettle();
+      await _settle(tester);
       expect(find.text('Hello!'), findsOneWidget);
       expect(settings.grants, 0);
 
@@ -352,7 +379,7 @@ void main() {
 
     await _send(tester, 'Hi');
     await tester.tap(find.text(_en.aiEgressAgree));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(settings.grants, 0);
     expect(gateway.bodies.single.containsKey('contextScopes'), isFalse);
   });
@@ -370,17 +397,17 @@ void main() {
     expect(tester.widget<FilterChip>(_chip).selected, isFalse);
 
     await tester.tap(_chip);
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(find.text(_en.aiContextDialogTitle), findsOneWidget);
     expect(find.text(_en.aiContextDialogBody), findsOneWidget);
     await tester.tap(find.text(_en.cancel));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(tester.widget<FilterChip>(_chip).selected, isFalse);
 
     await tester.tap(_chip);
-    await tester.pumpAndSettle();
+    await _settle(tester);
     await tester.tap(find.text(_en.aiContextDialogConfirm));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(tester.widget<FilterChip>(_chip).selected, isTrue);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(_contextKey), isTrue);
@@ -407,7 +434,7 @@ void main() {
     expect(tester.widget<FilterChip>(_chip).selected, isTrue);
 
     await tester.tap(_chip);
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(find.text(_en.aiContextDialogTitle), findsNothing);
     expect(tester.widget<FilterChip>(_chip).selected, isFalse);
     final prefs = await SharedPreferences.getInstance();
@@ -438,7 +465,7 @@ void main() {
     await _send(tester, 'Plan my day');
     expect(find.text(_en.aiEgressTitle), findsOneWidget);
     await tester.tap(find.text(_en.aiEgressAgree));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(settings.grants, 1);
     expect(find.text('Here is your day.'), findsOneWidget);
     expect(gateway.bodies.last['contextScopes'], isNotEmpty);
@@ -460,12 +487,12 @@ void main() {
     ProviderScope.containerOf(tester.element(find.byType(AiAssistantScreen)))
         .read(aiConsentRevisionProvider.notifier)
         .bump();
-    await tester.pumpAndSettle();
+    await _settle(tester);
 
     await _send(tester, 'Hi again');
     expect(find.text(_en.aiEgressTitle), findsOneWidget);
     await tester.tap(find.text(_en.aiEgressAgree));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(find.text('Second.'), findsOneWidget);
     expect(settings.grants, 1);
   });
@@ -536,10 +563,10 @@ void main() {
     expect(find.byTooltip(_ar.aiSendTooltip), findsOneWidget);
 
     await tester.tap(_chip);
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(find.text(_ar.aiContextDialogTitle), findsOneWidget);
     await tester.tap(find.text(_ar.aiContextDialogConfirm));
-    await tester.pumpAndSettle();
+    await _settle(tester);
     expect(tester.widget<FilterChip>(_chip).selected, isTrue);
     expect(tester.takeException(), isNull);
     semantics.dispose();

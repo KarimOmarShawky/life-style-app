@@ -867,4 +867,10 @@ const Map<String, String> arCatalog = {
   'aiAgeDecline': 'عمري أقل من 18 سنة',
   'aiAgeDeclined':
       'ميزات الذكاء الاصطناعي متاحة من عمر 18 سنة. باقي التطبيق يعمل كالمعتاد.',
+  'sessionChanged': 'تغيرت جلستك.',
+  'sessionChangedRetry': 'تغيرت جلستك. حاول مرة أخرى بعد تسجيل الدخول.',
+  'invalidProfileResponse': 'أرجع الخادم رد ملف شخصي غير صالح.',
+  'invalidExportResponse': 'أرجع الخادم رد تصدير غير صالح.',
+  'invalidAuthResponse': 'أرجع الخادم رد مصادقة غير صالح.',
+  'couldNotConnect': 'تعذر الاتصال بـ Livora. تحقق من اتصالك وحاول مرة أخرى.',
 };

@@ -375,12 +375,12 @@ void main() {
           httpClient.events.add('cancel completed with response open: ${result.isCompleted}');
           httpClient.events.add('response close requested');
           final closing = httpClient.response.close();
-          print('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel before close wait\n'
+          debugPrint('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel before close wait\n'
               '${httpClient.events.join('\n')}');
           final (error, stack) = await result.future.timeout(const Duration(seconds: 5));
           await closing.timeout(const Duration(seconds: 5));
           httpClient.events.add('response close completed');
-          print('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel\n'
+          debugPrint('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel\n'
               '${httpClient.events.join('\n')}');
           expect(httpClient.sends, 1);
           expect(listenerErrors, isEmpty);
@@ -474,17 +474,17 @@ void main() {
       clientLocale: 'en',
       sessionIsCurrent: () => valid,
     ).listen((_) {}, onError: (Object error) => errors.add(error));
-    print('CANCEL CONTRACT before response listener wait');
+    debugPrint('CANCEL CONTRACT before response listener wait');
     await httpClient.listening.future.timeout(const Duration(seconds: 5));
-    print('CANCEL CONTRACT response listener active');
+    debugPrint('CANCEL CONTRACT response listener active');
     valid = false;
-    print('CANCEL CONTRACT before subscription.cancel');
+    debugPrint('CANCEL CONTRACT before subscription.cancel');
     try {
       await subscription.cancel().timeout(const Duration(seconds: 5));
-      print('CANCEL CONTRACT subscription.cancel completed');
+      debugPrint('CANCEL CONTRACT subscription.cancel completed');
     } catch (error, stackTrace) {
-      print('CANCEL CONTRACT subscription.cancel failed: $error');
-      print(stackTrace);
+      debugPrint('CANCEL CONTRACT subscription.cancel failed: $error');
+      debugPrint(stackTrace.toString());
       rethrow;
     }
     expect(errors, isEmpty);
@@ -525,16 +525,16 @@ void main() {
     final clock = Stopwatch()..start();
     final result = Completer<(Object?, StackTrace?)>();
     subscription.cancel().then((_) {
-      print('STAGE 0B cancel success at ${clock.elapsedMilliseconds} ms');
+      debugPrint('STAGE 0B cancel success at ${clock.elapsedMilliseconds} ms');
       result.complete((null, null));
     }, onError: (Object error, StackTrace stack) {
-      print('STAGE 0B cancel error at ${clock.elapsedMilliseconds} ms: $error');
-      print(stack);
+      debugPrint('STAGE 0B cancel error at ${clock.elapsedMilliseconds} ms: $error');
+      debugPrint(stack.toString());
       result.complete((error, stack));
     });
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    print('STAGE 0B cancel completed before response close: ${result.isCompleted}');
-    print('STAGE 0B closing fake response at ${clock.elapsedMilliseconds} ms');
+    debugPrint('STAGE 0B cancel completed before response close: ${result.isCompleted}');
+    debugPrint('STAGE 0B closing fake response at ${clock.elapsedMilliseconds} ms');
     final closing = httpClient.response.close();
     final (error, stack) = await result.future.timeout(const Duration(seconds: 5));
     await closing.timeout(const Duration(seconds: 5));
@@ -576,24 +576,24 @@ void main() {
           sessionIsCurrent: () => valid,
         )
         .listen((_) {}, onError: (Object error) {
-          print('DIAGNOSTIC listener onError: $error');
+          debugPrint('DIAGNOSTIC listener onError: $error');
           errors.add(error);
         });
     await gateway.sent.future;
-    print('DIAGNOSTIC request sent');
+    debugPrint('DIAGNOSTIC request sent');
     valid = false;
-    print('DIAGNOSTIC before subscription.cancel');
+    debugPrint('DIAGNOSTIC before subscription.cancel');
     try {
       await subscription.cancel();
-      print('DIAGNOSTIC subscription.cancel completed');
+      debugPrint('DIAGNOSTIC subscription.cancel completed');
     } catch (error, stackTrace) {
-      print('DIAGNOSTIC subscription.cancel threw: $error');
-      print(stackTrace);
+      debugPrint('DIAGNOSTIC subscription.cancel threw: $error');
+      debugPrint(stackTrace.toString());
       rethrow;
     }
-    print('DIAGNOSTIC before response controller close');
+    debugPrint('DIAGNOSTIC before response controller close');
     await gateway.controllers.single.close();
-    print('DIAGNOSTIC response controller close completed');
+    debugPrint('DIAGNOSTIC response controller close completed');
     expect(gateway.calls, hasLength(1));
     expect(errors, isEmpty);
   });

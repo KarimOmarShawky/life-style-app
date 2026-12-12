@@ -922,4 +922,10 @@ const Map<String, String> deCatalog = {
   'aiAgeDecline': 'Ich bin unter 18',
   'aiAgeDeclined':
       'KI-Funktionen sind ab 18 Jahren verfügbar. Der Rest der App funktioniert wie gewohnt.',
+  'sessionChanged': 'Ihre Sitzung hat sich geändert.',
+  'sessionChangedRetry': 'Ihre Sitzung hat sich geändert. Bitte versuchen Sie es nach der Anmeldung erneut.',
+  'invalidProfileResponse': 'Der Server hat eine ungültige Profilantwort zurückgegeben.',
+  'invalidExportResponse': 'Der Server hat eine ungültige Exportantwort zurückgegeben.',
+  'invalidAuthResponse': 'Der Server hat eine ungültige Authentifizierungsantwort zurückgegeben.',
+  'couldNotConnect': 'Verbindung zu Livora fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
 };

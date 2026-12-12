@@ -48,7 +48,9 @@ describe('refresh request validation', () => {
 
   it('rejects invalid characters', () => {
     for (const character of ['+', '/', '=', ' ']) {
-      expect(refreshSchema.safeParse({ refreshToken: 'A'.repeat(42) + character }).success).toBe(false);
+      expect(refreshSchema.safeParse({ refreshToken: 'A'.repeat(42) + character }).success).toBe(
+        false
+      );
     }
   });
 

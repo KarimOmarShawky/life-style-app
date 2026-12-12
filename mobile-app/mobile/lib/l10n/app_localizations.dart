@@ -98,6 +98,23 @@ class AppLocalizations {
     return out;
   }
 
+  /// Device-language copy for code without a BuildContext (data layer
+  /// errors); falls back to English for unsupported device locales.
+  static AppLocalizations get device {
+    try {
+      final locale = WidgetsBinding.instance.platformDispatcher.locale;
+      return AppLocalizations(Locale(locale.languageCode));
+    } catch (_) {
+      return const AppLocalizations(Locale('en'));
+    }
+  }
+
+  String get sessionChanged => _s('sessionChanged');
+  String get sessionChangedRetry => _s('sessionChangedRetry');
+  String get invalidProfileResponse => _s('invalidProfileResponse');
+  String get invalidExportResponse => _s('invalidExportResponse');
+  String get invalidAuthResponse => _s('invalidAuthResponse');
+  String get couldNotConnect => _s('couldNotConnect');
   String get appTitle => _s('appTitle');
   String get signIn => _s('signIn');
   String get createAccount => _s('createAccount');

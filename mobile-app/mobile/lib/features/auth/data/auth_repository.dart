@@ -1,6 +1,7 @@
 import 'package:lifestyle_mobile/core/archive/archive_cancellation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lifestyle_mobile/data/api_client.dart';
+import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:lifestyle_mobile/features/auth/data/user_model.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 import 'package:lifestyle_mobile/data/session_tokens.dart';
@@ -17,10 +18,11 @@ class AuthRepository {
   /// Prevent this API client's old requests from retrying on another session.
   void invalidateSessionRetries() => _api.invalidateSessionRetries();
 
-  static const _stale = ApiException(
-    statusCode: 401, code: 'SESSION_CHANGED',
-    message: 'Your session changed. Please retry after signing in.',
-  );
+  static ApiException get _stale => ApiException(
+        statusCode: 401,
+        code: 'SESSION_CHANGED',
+        message: AppLocalizations.device.sessionChangedRetry,
+      );
 
   void _check(bool Function() valid) {
     if (!valid()) throw _stale;
@@ -71,8 +73,8 @@ class AuthRepository {
       final response = await _api.request('GET', 'users/me', sessionIsCurrent: valid);
       _check(valid);
       if (response is! Map<String, dynamic> || response['user'] is! Map<String, dynamic>) {
-        throw const ApiException(statusCode: 502, code: 'INVALID_API_RESPONSE',
-            message: 'The server returned an invalid profile response.');
+        throw ApiException(statusCode: 502, code: 'INVALID_API_RESPONSE',
+            message: AppLocalizations.device.invalidProfileResponse);
       }
       return AppUser.fromJson(response['user'] as Map<String, dynamic>);
     } on ApiException catch (error) {
@@ -155,10 +157,10 @@ class AuthRepository {
     final response = await _api.get('users/me');
     if (response is! Map<String, dynamic> ||
         response['user'] is! Map<String, dynamic>) {
-      throw const ApiException(
+      throw ApiException(
         statusCode: 502,
         code: 'INVALID_API_RESPONSE',
-        message: 'The server returned an invalid profile response.',
+        message: AppLocalizations.device.invalidProfileResponse,
       );
     }
     return AppUser.fromJson(response['user'] as Map<String, dynamic>);
@@ -187,10 +189,10 @@ class AuthRepository {
     );
     if (response is! Map<String, dynamic> ||
         response['user'] is! Map<String, dynamic>) {
-      throw const ApiException(
+      throw ApiException(
         statusCode: 502,
         code: 'INVALID_API_RESPONSE',
-        message: 'The server returned an invalid profile response.',
+        message: AppLocalizations.device.invalidProfileResponse,
       );
     }
     return AppUser.fromJson(response['user'] as Map<String, dynamic>);
@@ -215,10 +217,10 @@ class AuthRepository {
     final response = await _api
         .post('users/me/export', body: {'currentPassword': currentPassword});
     if (response is! Map<String, dynamic>) {
-      throw const ApiException(
+      throw ApiException(
         statusCode: 502,
         code: 'INVALID_API_RESPONSE',
-        message: 'The server returned an invalid export response.',
+        message: AppLocalizations.device.invalidExportResponse,
       );
     }
     return response;
@@ -247,10 +249,10 @@ class AuthRepository {
     if (response is! Map<String, dynamic> ||
         response['tokens'] is! Map<String, dynamic> ||
         response['user'] is! Map<String, dynamic>) {
-      throw const ApiException(
+      throw ApiException(
         statusCode: 502,
         code: 'INVALID_API_RESPONSE',
-        message: 'The server returned an invalid authentication response.',
+        message: AppLocalizations.device.invalidAuthResponse,
       );
     }
 

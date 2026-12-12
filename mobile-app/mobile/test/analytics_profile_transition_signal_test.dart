@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -20,8 +19,6 @@ import 'package:lifestyle_mobile/features/digital_detox/detox_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lifestyle_mobile/data/session_tokens.dart';
 import 'package:lifestyle_mobile/data/token_store.dart';
-import 'package:lifestyle_mobile/features/ai/data/ai_reports_client.dart';
-import 'package:lifestyle_mobile/features/ai/presentation/ai_report_sheet.dart';
 import 'package:lifestyle_mobile/features/auth/data/auth_repository.dart';
 import 'package:lifestyle_mobile/features/auth/data/user_model.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';

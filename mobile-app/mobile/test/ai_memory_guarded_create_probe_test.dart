@@ -96,7 +96,7 @@ void main() {
     final client = MockClient((request) async {
       requests.add(request);
       final data = request.method == 'GET'
-          ? {'items': [], 'available': true}
+          ? {'items': <dynamic>[], 'available': true}
           : {'id': 'test-note', 'kind': 'preference', 'content': 'Keep answers short'};
       return http.Response(jsonEncode({'success': true, 'data': data}), 200,
           headers: {'content-type': 'application/json'});

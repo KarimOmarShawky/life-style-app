@@ -47,7 +47,9 @@ class _TestTokens implements SessionBoundTokenStore {
       _run(valid, () async {
         final current = tokens;
         if (current == null || current.accessToken != expected.accessToken ||
-            current.refreshToken != expected.refreshToken) return false;
+            current.refreshToken != expected.refreshToken) {
+          return false;
+        }
         tokens = null;
         return true;
       });
@@ -57,7 +59,9 @@ class _TestTokens implements SessionBoundTokenStore {
       _run(valid, () async {
         final current = tokens;
         if (current == null || current.accessToken != expected.accessToken ||
-            current.refreshToken != expected.refreshToken) return false;
+            current.refreshToken != expected.refreshToken) {
+          return false;
+        }
         tokens = replacement;
         return true;
       });

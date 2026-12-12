@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:lifestyle_mobile/data/notification_owner_guard.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -39,6 +40,95 @@ class NotificationService {
   /// declined is not sent there again on every save.
   static const String _exactAlarmAskedKey =
       'notifications.exact_alarm_asked.v1';
+
+  static const String _ownerAccountKey = 'notifications.owner.account.v1';
+  static const String _ownerGenerationKey = 'notifications.owner.generation.v1';
+
+  /// The account+generation that currently owns notifications on this
+  /// device, or null while signed out. Set by the auth controller on
+  /// sign-in/restore and cleared on sign-out. Persisted so the
+  /// background isolate (notification actions) can verify tags too.
+  static NotificationOwner? _currentOwner;
+  static NotificationOwner? get currentOwner => _currentOwner;
+
+  /// Records [account] as the notification owner with a fresh,
+  /// ever-increasing generation. Signing in again as the same account
+  /// without an intervening sign-out keeps the generation, so its
+  /// already-scheduled reminders stay valid. Pass null on sign-out.
+  ///
+  /// The in-memory owner is set synchronously and persistence is
+  /// fire-and-forget: auth transitions must never wait on storage.
+  static Future<void> setCurrentOwner(String? account) {
+    if (account == null) {
+      _currentOwner = null;
+      _persistOwner();
+      return Future<void>.value();
+    }
+    if (_currentOwner?.account == account) return Future<void>.value();
+    final generation = (_generationFloor > (_currentOwner?.generation ?? 0)
+            ? _generationFloor
+            : (_currentOwner?.generation ?? 0)) +
+        1;
+    _generationFloor = generation;
+    _currentOwner = NotificationOwner(account: account, generation: generation);
+    _persistOwner();
+    return Future<void>.value();
+  }
+
+  static int _generationFloor = 0;
+
+  static void _persistOwner() {
+    final owner = _currentOwner;
+    () async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (owner == null) {
+          await prefs.remove(_ownerAccountKey);
+        } else {
+          await prefs.setInt(_ownerGenerationKey, owner.generation);
+          await prefs.setString(_ownerAccountKey, owner.account);
+        }
+      } catch (_) {
+        // Best-effort: the in-memory tag still guards this process,
+        // and sign-out cancelAll covers the OS side.
+      }
+    }();
+  }
+
+  /// Reloads the persisted owner (background isolate / cold start)
+  /// and seeds the generation floor so generations never repeat
+  /// across restarts.
+  static Future<NotificationOwner?> loadCurrentOwner() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final account = prefs.getString(_ownerAccountKey);
+      final generation = prefs.getInt(_ownerGenerationKey);
+      if (generation != null && generation > _generationFloor) {
+        _generationFloor = generation;
+      }
+      _currentOwner = (account == null || generation == null)
+          ? null
+          : NotificationOwner(account: account, generation: generation);
+    } catch (_) {
+      // Keep the in-memory owner; unverifiable means fail closed.
+    }
+    return _currentOwner;
+  }
+
+  /// Payload stamped with the current owner, or null when signed out.
+  /// Callers must fail closed (drop) when this returns null.
+  String? _stampedPayload([String? data]) {
+    final owner = _currentOwner;
+    if (owner == null) return null;
+    return encodeOwnerPayload(owner, data);
+  }
+
+  /// OS notification id namespaced by the current account.
+  int _namespacedId(int id) {
+    final owner = _currentOwner;
+    if (owner == null) return id;
+    return namespacedNotificationId(owner.account, id);
+  }
 
   bool _isInitialized = false;
 
@@ -113,6 +203,7 @@ class NotificationService {
         // requestPermissionsIfNeeded (feature guide P0-F5).
       }
 
+      await loadCurrentOwner();
       _isInitialized = true;
     } catch (e, stack) {
       developer.log(
@@ -169,8 +260,9 @@ class NotificationService {
   static AppLocalizations get deviceL10n => _deviceL10n;
 
   Future<void> handleNotificationAction(NotificationResponse response) async {
+    // Never log the payload: it identifies the owning account.
     developer.log(
-      'Notification Action: actionId=${response.actionId}, payload=${response.payload}',
+      'Notification Action: actionId=${response.actionId}',
       name: 'NotificationService',
     );
 
@@ -182,10 +274,14 @@ class NotificationService {
       return;
     }
 
-    // 2. Snooze Alarm 5 minutes
+    // 2. Snooze Alarm 5 minutes. Fail closed: only the exact
+    // account+generation that scheduled the alarm may snooze it.
+    // A stale alarm from a previous account/session is dropped.
     if (response.actionId == 'snooze_alarm') {
       if (response.id != null) {
         _notificationsPlugin.cancel(response.id!);
+        final current = _currentOwner ?? await loadCurrentOwner();
+        if (!ownerPayloadAllows(response.payload, current)) return;
         final l10n = _deviceL10n;
         scheduleAlarm(
           id: response.id!,
@@ -205,6 +301,8 @@ class NotificationService {
     required String body,
     String? payload,
   }) async {
+    final stamped = _stampedPayload(payload);
+    if (stamped == null) return; // Signed out: fail closed.
     try {
       const androidDetails = AndroidNotificationDetails(
         normalChannelId,
@@ -218,8 +316,8 @@ class NotificationService {
       );
 
       const details = NotificationDetails(android: androidDetails);
-      await _notificationsPlugin.show(id, title, body, details,
-          payload: payload);
+      await _notificationsPlugin.show(_namespacedId(id), title, body, details,
+          payload: stamped);
     } catch (e) {
       developer.log('showInstantNotification error: $e');
     }
@@ -236,6 +334,8 @@ class NotificationService {
     required DateTime scheduledDateTime,
     String? payload,
   }) async {
+    final stamped = _stampedPayload(payload);
+    if (stamped == null) return; // Signed out: fail closed.
     try {
       final scheduledTz = tz.TZDateTime.from(scheduledDateTime, tz.local);
       final now = tz.TZDateTime.now(tz.local);
@@ -280,7 +380,7 @@ class NotificationService {
 
       try {
         await _notificationsPlugin.zonedSchedule(
-          id,
+          _namespacedId(id),
           title,
           body,
           scheduledTz,
@@ -288,12 +388,12 @@ class NotificationService {
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
-          payload: payload,
+          payload: stamped,
         );
       } on PlatformException {
         // Exact alarms not permitted (Android 12+): still remind, inexactly.
         await _notificationsPlugin.zonedSchedule(
-          id,
+          _namespacedId(id),
           title,
           body,
           scheduledTz,
@@ -301,7 +401,7 @@ class NotificationService {
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
-          payload: payload,
+          payload: stamped,
         );
       }
       developer.log('Persistent Alarm scheduled for $scheduledTz',
@@ -320,6 +420,8 @@ class NotificationService {
     required String body,
     required DateTime when,
   }) async {
+    final stamped = _stampedPayload();
+    if (stamped == null) return; // Signed out: fail closed.
     try {
       final scheduled = tz.TZDateTime.from(when, tz.local);
       if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) {
@@ -339,7 +441,7 @@ class NotificationService {
 
       try {
         await _notificationsPlugin.zonedSchedule(
-          id,
+          _namespacedId(id),
           title,
           body,
           scheduled,
@@ -347,10 +449,11 @@ class NotificationService {
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
+          payload: stamped,
         );
       } on PlatformException {
         await _notificationsPlugin.zonedSchedule(
-          id,
+          _namespacedId(id),
           title,
           body,
           scheduled,
@@ -358,6 +461,7 @@ class NotificationService {
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
+          payload: stamped,
         );
       }
     } catch (e) {
@@ -434,11 +538,13 @@ class NotificationService {
     DateTime when,
     NotificationDetails details,
   ) async {
+    final stamped = _stampedPayload();
+    if (stamped == null) return; // Signed out: fail closed.
     final scheduled = tz.TZDateTime.from(when, tz.local);
     if (scheduled.isBefore(tz.TZDateTime.now(tz.local))) return;
     try {
       await _notificationsPlugin.zonedSchedule(
-        id,
+        _namespacedId(id),
         title,
         body,
         scheduled,
@@ -446,10 +552,11 @@ class NotificationService {
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
+        payload: stamped,
       );
     } on PlatformException {
       await _notificationsPlugin.zonedSchedule(
-        id,
+        _namespacedId(id),
         title,
         body,
         scheduled,
@@ -457,13 +564,17 @@ class NotificationService {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         uiLocalNotificationDateInterpretation:
             UILocalNotificationDateInterpretation.absoluteTime,
+        payload: stamped,
       );
     }
   }
 
   Future<void> cancelAlarm(int id) async {
     try {
-      await _notificationsPlugin.cancel(id);
+      await _notificationsPlugin.cancel(_namespacedId(id));
+      // Also cancel the raw id: notifications scheduled before
+      // per-account namespacing still carry it.
+      if (_namespacedId(id) != id) await _notificationsPlugin.cancel(id);
     } catch (e) {
       developer.log('cancelAlarm error: $e');
     }

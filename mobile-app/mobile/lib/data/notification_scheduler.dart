@@ -75,7 +75,9 @@ class NotificationScheduler {
     required String title,
     required String body,
     required DateTime at,
-  }) => _schedule(id: id, kind: kind, tier: tier, title: title, body: body, at: at);
+  }) =>
+      _schedule(
+          id: id, kind: kind, tier: tier, title: title, body: body, at: at);
 
   /// Quick Add uses the session captured before the user's draft was opened.
   /// Already-submitted OS requests or storage writes cannot be atomically cancelled.
@@ -87,8 +89,15 @@ class NotificationScheduler {
     required String title,
     required String body,
     required DateTime at,
-  }) => _schedule(session: session, id: id, kind: kind, tier: tier,
-      title: title, body: body, at: at);
+  }) =>
+      _schedule(
+          session: session,
+          id: id,
+          kind: kind,
+          tier: tier,
+          title: title,
+          body: body,
+          at: at);
 
   Future<void> _schedule({
     AuthSessionContext? session,
@@ -110,8 +119,13 @@ class NotificationScheduler {
       session?.requireCurrent();
       if (previous != null) days.add(previous.day);
       if (at.isAfter(_clock())) {
-        final entry = _Entry(id: id, kind: kind, tier: tier, title: title,
-            body: body, at: at.toUtc());
+        final entry = _Entry(
+            id: id,
+            kind: kind,
+            tier: tier,
+            title: title,
+            body: body,
+            at: at.toUtc());
         state.entries[id] = entry;
         await _place(state, entry, session: session);
         session?.requireCurrent();
@@ -196,9 +210,11 @@ class NotificationScheduler {
       deliveredOn: (day) => _deliveredOn(state, day, entry.id),
     );
     if (decision is AllowNotification) {
-      await _deliver(state, entry, _Outcome.allow, decision.at, session: session);
+      await _deliver(state, entry, _Outcome.allow, decision.at,
+          session: session);
     } else if (decision is DelayNotification) {
-      await _deliver(state, entry, _Outcome.delay, decision.at, session: session);
+      await _deliver(state, entry, _Outcome.delay, decision.at,
+          session: session);
     } else if (decision is DigestNotification) {
       entry
         ..outcome = _Outcome.digest
@@ -326,6 +342,16 @@ class NotificationScheduler {
     final prefs = await SharedPreferences.getInstance();
     session?.requireCurrent();
     final state = _State.decode(prefs.getString(storageKey));
+    // Account isolation, fail closed: a plan written by another
+    // account (or a legacy untagged plan while signed in) is never
+    // re-planned or delivered under the current account. Its OS
+    // notifications are removed by cancelAll on sign-out.
+    final currentAccount = NotificationService.currentOwner?.account;
+    if (state.owner != currentAccount) {
+      state.entries.clear();
+      state.summaries.clear();
+      state.owner = currentAccount;
+    }
     final now = _clock();
     final today = localDateOf(now, state.timeZone);
     // Keep upcoming reminders, and today's delivered ones for the limit.
@@ -342,6 +368,7 @@ class NotificationScheduler {
     session?.requireCurrent();
     final prefs = await SharedPreferences.getInstance();
     session?.requireCurrent();
+    state.owner = NotificationService.currentOwner?.account;
     await prefs.setString(storageKey, jsonEncode(state.toJson()));
   }
 }
@@ -451,6 +478,9 @@ class _State {
     required this.summaries,
   });
 
+  /// Account that wrote this plan; null for legacy/untagged plans.
+  String? owner;
+
   factory _State.decode(String? raw) {
     final state = _State(
       preferences: NotificationPreferences.defaults,
@@ -470,6 +500,8 @@ class _State {
       }
       final zone = json['timeZone'];
       if (zone is String) state.timeZone = zone;
+      final owner = json['owner'];
+      if (owner is String) state.owner = owner;
       final entries = json['entries'];
       if (entries is List<Object?>) {
         for (final item in entries) {
@@ -499,6 +531,7 @@ class _State {
 
   Map<String, Object?> toJson() => <String, Object?>{
         'v': 1,
+        'owner': owner,
         'preferences': preferences.toJson(),
         'timeZone': timeZone,
         'entries': [for (final entry in entries.values) entry.toJson()],

@@ -77,8 +77,8 @@ class _CheckEmailScreenState extends ConsumerState<CheckEmailScreen>
           .resendEmailVerification(widget.email);
       if (!mounted) return;
       // Generic wording regardless of whether a pending account exists.
-      setState(() =>
-          _notice = AppLocalizations.of(context).verificationEmailResent);
+      setState(
+          () => _notice = AppLocalizations.of(context).verificationEmailResent);
     } catch (error) {
       if (mounted) setState(() => _formError = _safeError(error));
     } finally {

@@ -589,8 +589,7 @@ class ApiClient {
     if (current == null) return null;
     // Small leeway so a token expiring mid-restore is rotated now rather
     // than failing the first authenticated request.
-    final usableUntil =
-        DateTime.now().toUtc().add(const Duration(seconds: 30));
+    final usableUntil = DateTime.now().toUtc().add(const Duration(seconds: 30));
     if (current.accessTokenExpiresAt.toUtc().isAfter(usableUntil)) {
       return current;
     }

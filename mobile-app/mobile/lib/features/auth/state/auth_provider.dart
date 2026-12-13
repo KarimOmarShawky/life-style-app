@@ -162,8 +162,7 @@ class AuthController extends AsyncNotifier<AppUser?> {
         return switch (outcome) {
           AuthenticatedRegisterOutcome(:final user) => user,
           VerificationRequiredRegisterOutcome(:final email) => () {
-              ref.read(pendingVerificationEmailProvider.notifier).state =
-                  email;
+              ref.read(pendingVerificationEmailProvider.notifier).state = email;
               return null;
             }(),
         };

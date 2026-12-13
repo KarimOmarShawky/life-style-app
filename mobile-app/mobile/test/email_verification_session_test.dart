@@ -109,8 +109,7 @@ void main() {
     test('resend posts only the email to the generic endpoint', () async {
       Map<String, dynamic>? body;
       final repo = _repo(_MemoryTokens(null), (request) async {
-        expect(request.url.path,
-            endsWith('/auth/email-verification/resend'));
+        expect(request.url.path, endsWith('/auth/email-verification/resend'));
         expect(request.headers['authorization'], isNull);
         body = jsonDecode(request.body) as Map<String, dynamic>;
         return _json(<String, dynamic>{}, 202);
@@ -151,8 +150,7 @@ void main() {
 
     for (final status in [429, 500, 503]) {
       test('rotation HTTP $status keeps the pair retryable', () async {
-        final store =
-            _MemoryTokens(_pair('access', 'refresh', expired: true));
+        final store = _MemoryTokens(_pair('access', 'refresh', expired: true));
         final client = _client(store, (request) async {
           return _json({
             'error': {'code': 'TEMPORARY', 'message': 'Later'}
@@ -297,8 +295,8 @@ void main() {
             password: 'password-1234',
             displayName: 'New',
           );
-      expect(container.read(pendingVerificationEmailProvider),
-          'new@example.test');
+      expect(
+          container.read(pendingVerificationEmailProvider), 'new@example.test');
       expect(container.read(authProvider).asData?.value, isNull);
     });
 
@@ -491,8 +489,8 @@ void main() {
           expect(value, isNot(contains('checkEmail')),
               reason: locale.languageCode);
         }
-        expect(l10n.checkEmailBody('a@example.test'),
-            contains('a@example.test'),
+        expect(
+            l10n.checkEmailBody('a@example.test'), contains('a@example.test'),
             reason: locale.languageCode);
       }
     });

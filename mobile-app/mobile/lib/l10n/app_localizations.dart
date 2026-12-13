@@ -171,11 +171,9 @@ class AppLocalizations {
   String get passwordResetSuccess => _s('passwordResetSuccess');
   String get passwordsDoNotMatch => _s('passwordsDoNotMatch');
   String get checkEmailTitle => _s('checkEmailTitle');
-  String checkEmailBody(String email) =>
-      _f('checkEmailBody', {'email': email});
+  String checkEmailBody(String email) => _f('checkEmailBody', {'email': email});
   String get verificationToken => _s('verificationToken');
-  String get enterVerificationTokenPrompt =>
-      _s('enterVerificationTokenPrompt');
+  String get enterVerificationTokenPrompt => _s('enterVerificationTokenPrompt');
   String get checkEmailChoosePassword => _s('checkEmailChoosePassword');
   String get verifyAndSignIn => _s('verifyAndSignIn');
   String get resendVerificationEmail => _s('resendVerificationEmail');

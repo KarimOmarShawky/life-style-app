@@ -20,16 +20,23 @@ import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 class _Auth extends AuthController {
   @override
   Future<AppUser?> build() async => AppUser.fromJson({
-        'id': 'test-user', 'email': 'test@example.test',
-        'displayName': 'Test', 'timezone': 'UTC', 'locale': 'en',
-        'defaultCurrency': 'USD', 'status': 'active',
+        'id': 'test-user',
+        'email': 'test@example.test',
+        'displayName': 'Test',
+        'timezone': 'UTC',
+        'locale': 'en',
+        'defaultCurrency': 'USD',
+        'status': 'active',
       });
 }
 
 class _Settings implements AiSettingsClient {
   static const value = AiSettingsSnapshot(
-    consentVersion: 1, currentConsentVersion: 1, available: true,
-    memoryEnabled: true, explicitMemoryEnabled: true,
+    consentVersion: 1,
+    currentConsentVersion: 1,
+    available: true,
+    memoryEnabled: true,
+    explicitMemoryEnabled: true,
   );
   @override
   Future<AiSettingsSnapshot> fetch() async => value;
@@ -42,50 +49,67 @@ class _Settings implements AiSettingsClient {
   @override
   Future<AiSettingsSnapshot> withdrawConsent() async => value;
   @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async => value;
 }
 
 // Test-only credential store. Fail closed when the supplied guard is stale.
 class _GuardedTokens implements SessionBoundTokenStore {
   SessionTokens? value = SessionTokens(
-    accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+    accessToken: 'synthetic-access',
+    refreshToken: 'synthetic-refresh',
     accessTokenExpiresAt: DateTime.utc(2030),
     refreshTokenExpiresAt: DateTime.utc(2030),
   );
   void _check(bool Function() current) {
     if (!current()) throw const StaleCredentialOperation();
   }
+
   @override
   Future<SessionTokens?> read() async => value;
   @override
-  Future<void> write(SessionTokens tokens) async { value = tokens; }
+  Future<void> write(SessionTokens tokens) async {
+    value = tokens;
+  }
+
   @override
-  Future<void> clear() async { value = null; }
+  Future<void> clear() async {
+    value = null;
+  }
+
   @override
   Future<SessionTokens?> readForSession(bool Function() current) async {
     _check(current);
     return value;
   }
+
   @override
-  Future<void> writeForSession(SessionTokens tokens, bool Function() current) async {
+  Future<void> writeForSession(
+      SessionTokens tokens, bool Function() current) async {
     _check(current);
     value = tokens;
   }
+
   @override
   Future<void> clearForSession(bool Function() current) async {
     _check(current);
     value = null;
   }
+
   @override
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() current) async {
+  Future<bool> clearIfMatches(
+      SessionTokens expected, bool Function() current) async {
     _check(current);
     if (!identical(value, expected)) return false;
     value = null;
     return true;
   }
+
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-      bool Function() current) async {
+  Future<bool> replaceIfMatches(SessionTokens expected,
+      SessionTokens replacement, bool Function() current) async {
     _check(current);
     if (!identical(value, expected)) return false;
     value = replacement;
@@ -94,20 +118,26 @@ class _GuardedTokens implements SessionBoundTokenStore {
 }
 
 void main() {
-  testWidgets('guarded memory creation sends one synthetic note', (tester) async {
+  testWidgets('guarded memory creation sends one synthetic note',
+      (tester) async {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
     final requests = <http.Request>[];
     final client = MockClient((request) async {
       requests.add(request);
       final data = request.method == 'GET'
           ? {'items': <dynamic>[], 'available': true}
-          : {'id': 'test-note', 'kind': 'preference', 'content': 'Keep answers short'};
+          : {
+              'id': 'test-note',
+              'kind': 'preference',
+              'content': 'Keep answers short'
+            };
       return http.Response(jsonEncode({'success': true, 'data': data}), 200,
           headers: {'content-type': 'application/json'});
     });
     final api = ApiClient(
       baseUri: Uri.parse('https://api.example.test/api/v1/'),
-      tokenStore: _GuardedTokens(), httpClient: client,
+      tokenStore: _GuardedTokens(),
+      httpClient: client,
     );
     addTearDown(api.close);
     await tester.pumpWidget(ProviderScope(
@@ -120,8 +150,10 @@ void main() {
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const [
-          AppLocalizations.delegate, GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
         ],
         home: Consumer(builder: (context, ref, _) {
           ref.watch(authProvider);

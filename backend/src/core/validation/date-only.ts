@@ -72,3 +72,34 @@ export function calendarDaySchemaFor(field: string) {
 export function isOrderedDateRange(from: string, to: string): boolean {
   return from <= to;
 }
+
+/**
+ * Calendar day bounded relative to today (audit B-01: an ancient
+ * startDate such as 0100-01-01 made every streak/recurrence read burn
+ * seconds of CPU). Recurrence anchors have no legitimate need to be
+ * more than a decade out in either direction.
+ */
+export function boundedCalendarDaySchemaFor(field: string, pastYears = 10, futureYears = 10) {
+  return calendarDaySchemaFor(field).refine(
+    (value) => {
+      const year = Number(value.slice(0, 4));
+      const currentYear = new Date().getUTCFullYear();
+      return year >= currentYear - pastYears && year <= currentYear + futureYears;
+    },
+    {
+      message: `${field} must be within ${pastYears} years in the past and ${futureYears} years in the future`
+    }
+  );
+}
+
+/**
+ * byWeekday: at most the 7 distinct ISO weekdays, deduplicated. The
+ * uncapped array accepted 40,000 duplicates in one 100 KB body and
+ * burned ~7s of CPU per read (audit B-01).
+ */
+export const byWeekdaySchema = z
+  .array(z.number().int().min(1).max(7))
+  .max(7, { message: 'byWeekday must contain at most 7 weekdays' })
+  .refine((days) => new Set(days).size === days.length, {
+    message: 'byWeekday must not contain duplicates'
+  });

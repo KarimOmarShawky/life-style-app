@@ -92,7 +92,11 @@ class FocusShieldBridge(private val activity: MainActivity, messenger: BinaryMes
                         check(permissionStatus()["accessibility"] == true && FocusShieldAccessibilityService.isConnected()) {
                             "Accessibility service unavailable"
                         }
-                        val packages = call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet()
+                        // Never trust the caller's list verbatim: keep only
+                        // installed, non-safe packages (same rule as detox).
+                        val installed = detoxApps().mapNotNull { it["packageName"] }.toSet()
+                        val packages = (call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet())
+                            .intersect(installed)
                         require(packages.isNotEmpty()) { "No blocked applications selected" }
                         store.start(requireNotNull(call.argument<String>("sessionId")), call.argument<String>("taskTitle") ?: "Focus",
                             requireNotNull(call.argument<Number>("endTimestampMs")).toLong(), packages)
@@ -103,6 +107,16 @@ class FocusShieldBridge(private val activity: MainActivity, messenger: BinaryMes
                     }
                     "stopShield" -> {
                         reconcileAccessibilityConnection()
+                        // Session-bound when the caller names a session: a
+                        // stale caller (e.g. account B's UI) cannot end
+                        // account A's session. Sign-out passes no id and
+                        // always stops (audit C-15).
+                        val requestedSession = call.argument<String>("sessionId")
+                        val currentSession = store.snapshot()["sessionId"] as String
+                        if (!requestedSession.isNullOrEmpty() && requestedSession != currentSession) {
+                            result.success(store.snapshot())
+                            return@setMethodCallHandler
+                        }
                         val requested = call.argument<String>("reason")
                         val reason = if (requested == "completed" || requested == "cancelled") requested else "manual"
                         store.stop(reason); result.success(store.snapshot())

@@ -560,6 +560,10 @@ const Map<String, String> trCatalog = {
   'shieldEnableBody':
       'Odak sırasında Livora, seçtiğin uygulamalardan seni geri getirebilir ve desteklenen mesajlaşma bildirimlerini (asla SMS değil) geçici bir gelen kutusunda tutar — asla yapay zekaya gönderilmez, oturum sonunda temizlenir. İzinler isteğe bağlıdır ve her zaman iptal edilebilir.',
   'shieldEnable': 'Etkinleştir',
+  'shieldBlockTitle': 'Odaklanma zamanındasın',
+  'shieldBlockBody':
+      'Bu uygulama, odaklanma oturumun bitene kadar engellendi. Engellenen uygulamaların bildirimleri sessize alındı. Oturumu bitirmek için Livora\'yı aç ve içeriden iptal et.',
+  'shieldBlockBack': 'Odaklanmaya dön',
   'shieldSelectedAppsTitle': 'Seçilen uygulamalar',
   'shieldSelectedAppsEmpty':
       'Henüz uygulama seçilmedi. Odak sekmesinde bir kez seç; aynı liste burada paylaşılır.',
@@ -889,9 +893,12 @@ const Map<String, String> trCatalog = {
   'aiAgeDeclined':
       'Yapay zekâ özellikleri 18 yaşından itibaren kullanılabilir. Uygulamanın geri kalanı her zamanki gibi çalışır.',
   'sessionChanged': 'Oturumunuz değişti.',
-  'sessionChangedRetry': 'Oturumunuz değişti. Giriş yaptıktan sonra tekrar deneyin.',
+  'sessionChangedRetry':
+      'Oturumunuz değişti. Giriş yaptıktan sonra tekrar deneyin.',
   'invalidProfileResponse': 'Sunucu geçersiz bir profil yanıtı döndürdü.',
   'invalidExportResponse': 'Sunucu geçersiz bir dışa aktarma yanıtı döndürdü.',
-  'invalidAuthResponse': 'Sunucu geçersiz bir kimlik doğrulama yanıtı döndürdü.',
-  'couldNotConnect': 'Livora\'ya bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+  'invalidAuthResponse':
+      'Sunucu geçersiz bir kimlik doğrulama yanıtı döndürdü.',
+  'couldNotConnect':
+      'Livora\'ya bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
 };

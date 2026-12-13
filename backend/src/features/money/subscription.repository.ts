@@ -9,7 +9,11 @@ import type {
 /** The production subscription port has no financial write or payment methods. */
 export interface SubscriptionRepository {
   findCategoryById(userId: string, categoryId: string): Promise<CategoryEntity | null>;
-  createSubscription(userId: string, input: CreateSubscriptionInput): Promise<SubscriptionEntity>;
+  createSubscription(
+    userId: string,
+    input: CreateSubscriptionInput,
+    maxActiveSubscriptions?: number | undefined
+  ): Promise<SubscriptionEntity>;
   findSubscriptionById(userId: string, subscriptionId: string): Promise<SubscriptionEntity | null>;
   listSubscriptions(
     userId: string,

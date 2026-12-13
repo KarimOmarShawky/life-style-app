@@ -102,7 +102,8 @@ class _BlockingSink extends _FakeSink {
     required String body,
     required DateTime at,
   }) async {
-    await super.showReminderAt(id: id, kind: kind, title: title, body: body, at: at);
+    await super
+        .showReminderAt(id: id, kind: kind, title: title, body: body, at: at);
     if (blockReminder) {
       blockReminder = false;
       started.complete();
@@ -286,13 +287,22 @@ void main() {
     final a = auth.captureSession()!;
     final blocked = _BlockingSink()..blockCancel = true;
     final guarded = NotificationScheduler(sink: blocked, clock: () => now);
-    final first = guarded.schedule(id: 10, kind: ReminderKind.task,
-        tier: NotificationTier.normal, title: 'existing', body: 'existing',
+    final first = guarded.schedule(
+        id: 10,
+        kind: ReminderKind.task,
+        tier: NotificationTier.normal,
+        title: 'existing',
+        body: 'existing',
         at: DateTime.utc(2026, 11, 11, 9));
     await blocked.started.future;
-    final stale = guarded.scheduleForSession(session: a, id: 11,
-        kind: ReminderKind.task, tier: NotificationTier.normal,
-        title: 'A title', body: 'A private', at: DateTime.utc(2026, 11, 11, 10));
+    final stale = guarded.scheduleForSession(
+        session: a,
+        id: 11,
+        kind: ReminderKind.task,
+        tier: NotificationTier.normal,
+        title: 'A title',
+        body: 'A private',
+        at: DateTime.utc(2026, 11, 11, 10));
     final rejected = expectLater(stale, throwsStateError);
     auth.transition('b');
     auth.transition('a');
@@ -301,51 +311,75 @@ void main() {
     await rejected;
     expect(blocked.scheduled.containsKey(11), isFalse);
     final raw = (await SharedPreferences.getInstance())
-        .getString(NotificationScheduler.storageKey) ?? '';
+            .getString(NotificationScheduler.storageKey) ??
+        '';
     expect(raw, isNot(contains('A private')));
     final current = auth.captureSession()!;
-    await guarded.scheduleForSession(session: current, id: 12,
-        kind: ReminderKind.task, tier: NotificationTier.normal,
-        title: 'current', body: 'current', at: DateTime.utc(2026, 11, 11, 11));
+    await guarded.scheduleForSession(
+        session: current,
+        id: 12,
+        kind: ReminderKind.task,
+        tier: NotificationTier.normal,
+        title: 'current',
+        body: 'current',
+        at: DateTime.utc(2026, 11, 11, 11));
     expect(blocked.scheduled[12]?.title, 'current');
   });
 
-  test('logout during awaited cancellation prevents later scheduling and save', () async {
-    final container = ProviderContainer(overrides: [authProvider.overrideWith(_TestAuth.new)]);
+  test('logout during awaited cancellation prevents later scheduling and save',
+      () async {
+    final container = ProviderContainer(
+        overrides: [authProvider.overrideWith(_TestAuth.new)]);
     addTearDown(container.dispose);
     final auth = container.read(authProvider.notifier) as _TestAuth;
     final blocked = _BlockingSink()..blockCancel = true;
     final guarded = NotificationScheduler(sink: blocked, clock: () => now);
-    final pending = guarded.scheduleForSession(session: auth.captureSession()!, id: 13,
-        kind: ReminderKind.task, tier: NotificationTier.normal,
-        title: 'A title', body: 'A private', at: DateTime.utc(2026, 11, 11, 10));
+    final pending = guarded.scheduleForSession(
+        session: auth.captureSession()!,
+        id: 13,
+        kind: ReminderKind.task,
+        tier: NotificationTier.normal,
+        title: 'A title',
+        body: 'A private',
+        at: DateTime.utc(2026, 11, 11, 10));
     final rejected = expectLater(pending, throwsStateError);
     await blocked.started.future;
     auth.transition(null);
     blocked.release.complete();
     await rejected;
     expect(blocked.scheduled.containsKey(13), isFalse);
-    expect((await SharedPreferences.getInstance())
-        .getString(NotificationScheduler.storageKey), isNull);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getString(NotificationScheduler.storageKey),
+        isNull);
   });
 
-  test('already submitted OS request cannot be cancelled but stale plan is not saved', () async {
-    final container = ProviderContainer(overrides: [authProvider.overrideWith(_TestAuth.new)]);
+  test(
+      'already submitted OS request cannot be cancelled but stale plan is not saved',
+      () async {
+    final container = ProviderContainer(
+        overrides: [authProvider.overrideWith(_TestAuth.new)]);
     addTearDown(container.dispose);
     final auth = container.read(authProvider.notifier) as _TestAuth;
     final blocked = _BlockingSink()..blockReminder = true;
     final guarded = NotificationScheduler(sink: blocked, clock: () => now);
-    final pending = guarded.scheduleForSession(session: auth.captureSession()!, id: 14,
-        kind: ReminderKind.task, tier: NotificationTier.normal,
-        title: 'A title', body: 'A private', at: DateTime.utc(2026, 11, 11, 10));
+    final pending = guarded.scheduleForSession(
+        session: auth.captureSession()!,
+        id: 14,
+        kind: ReminderKind.task,
+        tier: NotificationTier.normal,
+        title: 'A title',
+        body: 'A private',
+        at: DateTime.utc(2026, 11, 11, 10));
     final rejected = expectLater(pending, throwsStateError);
     await blocked.started.future;
     expect(blocked.scheduled[14]?.title, 'A title'); // already submitted
     auth.transition('b');
     blocked.release.complete();
     await rejected;
-    expect((await SharedPreferences.getInstance())
-        .getString(NotificationScheduler.storageKey), isNull);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getString(NotificationScheduler.storageKey),
+        isNull);
   });
-
 }

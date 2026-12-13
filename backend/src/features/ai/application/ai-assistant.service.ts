@@ -34,7 +34,8 @@ import {
 } from './ai-context-builder.js';
 import { isClearlyArabicScript, languageForLocale, localeBase } from './ai-language-resolver.js';
 
-export type AiAssistantDenialReason = 'consent_required' | 'scope_unavailable' | 'unsupported';
+export type AiAssistantDenialReason =
+  'consent_required' | 'age_confirmation_required' | 'scope_unavailable' | 'unsupported';
 
 export interface AiAssistantDenial {
   type: 'unsupported_or_denied';
@@ -94,15 +95,12 @@ export class AiAssistantService {
     signal?: AbortSignal
   ): Promise<{ denied: AiAssistantDenial } | { prepared: PreparedAssistantTurn }> {
     const scopes = body.contextScopes ?? [];
+    // Consent + 18+ gate every egress, with or without context scopes
+    // (D-05): a no-scope turn still sends the user's message to the
+    // provider. Fail closed when settings cannot be read.
     const view = await this.readSettings(user.id);
-    if (scopes.length > 0) {
-      if (!view?.available) {
-        return { denied: { type: 'unsupported_or_denied', reason: 'scope_unavailable' } };
-      }
-      if (view.settings.egressConsentVersion !== view.currentConsentVersion) {
-        return { denied: { type: 'unsupported_or_denied', reason: 'consent_required' } };
-      }
-    }
+    const denial = this.egressDenial(view, scopes.length > 0);
+    if (denial) return { denied: denial };
 
     const parts: string[] = [];
     if (scopes.length > 0) {
@@ -115,6 +113,11 @@ export class AiAssistantService {
       if (saved.length > 0) parts.push(renderMemoriesForModel(saved));
     }
     const contextData = parts.length > 0 ? parts.join('\n\n') : undefined;
+    // TOCTOU re-check (D-05): consent/age may have been withdrawn while the
+    // context was being built; verify again immediately before dispatch.
+    const recheck = await this.readSettings(user.id);
+    const recheckDenial = this.egressDenial(recheck, scopes.length > 0);
+    if (recheckDenial) return { denied: recheckDenial };
     const appLocale = body.clientLocale ?? user.locale;
     const fixed = view?.settings.languageMode === 'app_locale';
     const input: AiChatInput = {
@@ -156,12 +159,27 @@ export class AiAssistantService {
     return this.ai.chatStream(prepared.input, prepared.options);
   }
 
+  private egressDenial(view: AiSettingsView | null, withScopes: boolean): AiAssistantDenial | null {
+    if (!view?.available) {
+      return {
+        type: 'unsupported_or_denied',
+        reason: withScopes ? 'scope_unavailable' : 'consent_required'
+      };
+    }
+    if (view.settings.egressConsentVersion !== view.currentConsentVersion) {
+      return { type: 'unsupported_or_denied', reason: 'consent_required' };
+    }
+    if (!view.settings.ageConfirmedAt) {
+      return { type: 'unsupported_or_denied', reason: 'age_confirmation_required' };
+    }
+    return null;
+  }
+
   private async readSettings(userId: string): Promise<AiSettingsView | null> {
     try {
       return await this.settings.get(userId);
     } catch {
-      // A turn without context must not fail because the settings could not
-      // be read; with context it is denied as scope_unavailable.
+      // Fail closed: unreadable settings mean no provable consent (D-05).
       logger.warn('AI settings could not be read for an assistant turn');
       return null;
     }

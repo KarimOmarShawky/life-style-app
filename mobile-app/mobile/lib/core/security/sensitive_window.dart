@@ -1,0 +1,88 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// FLAG_SECURE + sensitive clipboard (audit C-03/C-04).
+///
+/// Scope decision: the flag is NOT set app-wide. Screens that show
+/// credentials, one-time codes, account export/archive data or third-party
+/// focus-inbox messages acquire it; everything else stays screenshot-able
+/// (users legitimately share progress). A refcount handles stacked
+/// surfaces (e.g. a password dialog over the auth screen).
+class SensitiveWindow {
+  SensitiveWindow._();
+
+  static const channel =
+      MethodChannel('com.example.lifestyle_mobile/window_security');
+
+  static int _holders = 0;
+
+  @visibleForTesting
+  static int get holders => _holders;
+
+  static void acquire() {
+    _holders++;
+    if (_holders == 1) _setSecure(true);
+  }
+
+  static void release() {
+    if (_holders == 0) return;
+    _holders--;
+    if (_holders == 0) _setSecure(false);
+  }
+
+  static void _setSecure(bool secure) {
+    // Fire-and-forget: on platforms without the bridge (iOS/tests) this is
+    // a no-op rather than an error in the user's flow.
+    unawaited(channel.invokeMethod<void>(
+        'setSecure', {'secure': secure}).catchError((_) {}));
+  }
+
+  /// Copies [text] marked sensitive (Android 13+ hides it from clipboard
+  /// preview/history) and auto-clears it after [clearAfter] if it is still
+  /// the current clip. Empty text never clobbers the user's clipboard.
+  /// Returns false when nothing was copied.
+  static Future<bool> copySensitive(
+    String text, {
+    Duration clearAfter = const Duration(minutes: 2),
+  }) async {
+    if (text.isEmpty) return false;
+    try {
+      final copied = await channel.invokeMethod<bool>('copySensitive', {
+        'text': text,
+        'clearAfterMs': clearAfter.inMilliseconds,
+      });
+      if (copied == true) return true;
+    } on MissingPluginException {
+      // Fall through to the portable path below.
+    } on PlatformException {
+      // Fall through: a plain copy with timed clear beats no copy for the
+      // flows that need it (export/reply), and the clear still bounds it.
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    Timer(clearAfter, () async {
+      final current = await Clipboard.getData(Clipboard.kTextPlain);
+      if (current?.text == text) {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      }
+    });
+    return true;
+  }
+}
+
+/// Mix into a [State] whose surface must not be screenshotted/recorded or
+/// left in recents thumbnails.
+mixin SensitiveWindowMixin<T extends StatefulWidget> on State<T> {
+  @override
+  void initState() {
+    super.initState();
+    SensitiveWindow.acquire();
+  }
+
+  @override
+  void dispose() {
+    SensitiveWindow.release();
+    super.dispose();
+  }
+}

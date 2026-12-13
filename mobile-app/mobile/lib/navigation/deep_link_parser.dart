@@ -11,7 +11,11 @@ abstract final class DeepLinkParser {
   };
 
   static String routeFor(String? rawLocation) {
-    if (rawLocation == null || rawLocation.isEmpty || rawLocation == '/') {
+    // Length cap before parsing: no legitimate route link is long.
+    if (rawLocation == null ||
+        rawLocation.isEmpty ||
+        rawLocation.length > 2048 ||
+        rawLocation == '/') {
       return '/tasks';
     }
 

@@ -28,7 +28,8 @@ class AuthRepository {
     if (!valid()) throw _stale;
   }
 
-  Future<void> _writeForGeneration(SessionTokens tokens, bool Function() valid) async {
+  Future<void> _writeForGeneration(
+      SessionTokens tokens, bool Function() valid) async {
     _check(valid);
     final store = _tokens;
     if (store is! SessionBoundTokenStore) throw _stale;
@@ -52,7 +53,8 @@ class AuthRepository {
     _check(valid);
   }
 
-  Future<void> _clearIfMatches(SessionTokens expected, bool Function() valid) async {
+  Future<void> _clearIfMatches(
+      SessionTokens expected, bool Function() valid) async {
     _check(valid);
     final store = _tokens;
     if (store is! SessionBoundTokenStore) throw _stale;
@@ -70,10 +72,14 @@ class AuthRepository {
     _check(valid);
     if (session == null) return null;
     try {
-      final response = await _api.request('GET', 'users/me', sessionIsCurrent: valid);
+      final response =
+          await _api.request('GET', 'users/me', sessionIsCurrent: valid);
       _check(valid);
-      if (response is! Map<String, dynamic> || response['user'] is! Map<String, dynamic>) {
-        throw ApiException(statusCode: 502, code: 'INVALID_API_RESPONSE',
+      if (response is! Map<String, dynamic> ||
+          response['user'] is! Map<String, dynamic>) {
+        throw ApiException(
+            statusCode: 502,
+            code: 'INVALID_API_RESPONSE',
             message: AppLocalizations.device.invalidProfileResponse);
       }
       return AppUser.fromJson(response['user'] as Map<String, dynamic>);
@@ -202,7 +208,8 @@ class AuthRepository {
     invalidateSessionRetries();
     final valid = _api.captureCredentialGeneration();
     try {
-      await _api.request('POST', 'auth/logout', body: {}, sessionIsCurrent: valid);
+      await _api.request('POST', 'auth/logout',
+          body: {}, sessionIsCurrent: valid);
     } finally {
       await _clearForGeneration(valid);
     }
@@ -244,7 +251,8 @@ class AuthRepository {
     await _api.delete('users/me/deletion');
   }
 
-  Future<AppUser> _saveAuthentication(dynamic response, bool Function() valid) async {
+  Future<AppUser> _saveAuthentication(
+      dynamic response, bool Function() valid) async {
     _check(valid);
     if (response is! Map<String, dynamic> ||
         response['tokens'] is! Map<String, dynamic> ||

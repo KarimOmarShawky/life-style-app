@@ -43,6 +43,68 @@ void main() {
     expect(shieldSessionSurvivesReboot(999, 1000), isFalse);
   });
 
+  test('wall-clock shift within a boot neither ends nor extends shield', () {
+    // +3 minutes on the wall clock, 60s of monotonic time left: still 60s.
+    expect(
+        shieldRemainingMs(
+            sameBoot: true,
+            elapsedNowMs: 40000,
+            elapsedEndMs: 100000,
+            wallNowMs: 280000,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        60000);
+    // Clock set backwards cannot extend past the monotonic end either.
+    expect(
+        shieldRemainingMs(
+            sameBoot: true,
+            elapsedNowMs: 99999,
+            elapsedEndMs: 100000,
+            wallNowMs: 0,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        1);
+    expect(
+        shieldRemainingMs(
+            sameBoot: true,
+            elapsedNowMs: 100000,
+            elapsedEndMs: 100000,
+            wallNowMs: 0,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        0);
+  });
+
+  test('after reboot wall end decides, capped at original duration', () {
+    expect(
+        shieldRemainingMs(
+            sameBoot: false,
+            elapsedNowMs: 5000,
+            elapsedEndMs: 100000,
+            wallNowMs: 70000,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        30000);
+    expect(
+        shieldRemainingMs(
+            sameBoot: false,
+            elapsedNowMs: 5000,
+            elapsedEndMs: 100000,
+            wallNowMs: 0,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        60000);
+    expect(
+        shieldRemainingMs(
+            sameBoot: false,
+            elapsedNowMs: 5000,
+            elapsedEndMs: 100000,
+            wallNowMs: 100000,
+            wallEndMs: 100000,
+            durationMs: 60000),
+        0);
+  });
+
   test('beginTimer seeds defaults and starts shield blocking them', () async {
     SharedPreferences.setMockInitialValues({});
     final fake = FakeFocusShieldPlatform();

@@ -36,7 +36,10 @@ class _ArchiveAuth extends AuthController {
   @override
   bool sessionIsCurrent(String expected, int expectedGeneration) =>
       account == expected && generation == expectedGeneration;
-  void transition(String? next) { account = next; generation++; }
+  void transition(String? next) {
+    account = next;
+    generation++;
+  }
 }
 
 class _DelayedReadTokens extends MemoryTokenStore {
@@ -54,7 +57,11 @@ class _DelayedReadTokens extends MemoryTokenStore {
 class _UnsupportedTokens implements TokenStore {
   var reads = 0;
   @override
-  Future<SessionTokens?> read() async { reads++; return tokens('a', 'r'); }
+  Future<SessionTokens?> read() async {
+    reads++;
+    return tokens('a', 'r');
+  }
+
   @override
   Future<void> write(SessionTokens value) async {}
   @override
@@ -65,7 +72,8 @@ void main() {
   late ProviderContainer container;
   late _ArchiveAuth auth;
   setUp(() {
-    container = ProviderContainer(overrides: [authProvider.overrideWith(_ArchiveAuth.new)]);
+    container = ProviderContainer(
+        overrides: [authProvider.overrideWith(_ArchiveAuth.new)]);
     auth = container.read(authProvider.notifier) as _ArchiveAuth;
   });
   tearDown(() => container.dispose());
@@ -142,7 +150,9 @@ void main() {
       addTearDown(client.close);
       final cancel = ArchiveCancellation();
       await expectLater(
-          client.streamAccountArchive('proof', cancel, session: capture()).drain<void>(),
+          client
+              .streamAccountArchive('proof', cancel, session: capture())
+              .drain<void>(),
           throwsA(isA<ApiException>()));
       expect(sends, 1);
       expect(refreshes, 0);
@@ -168,7 +178,9 @@ void main() {
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
     await expectLater(
-        client.streamAccountArchive('proof', cancel, session: capture()).drain<void>(),
+        client
+            .streamAccountArchive('proof', cancel, session: capture())
+            .drain<void>(),
         throwsA(isA<ArchiveException>()));
     expect(sends, 1);
     expect(dedicated.closed, true);
@@ -190,7 +202,9 @@ void main() {
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
     final pending = expectLater(
-        client.streamAccountArchive('proof', cancel, session: capture()).drain<void>(),
+        client
+            .streamAccountArchive('proof', cancel, session: capture())
+            .drain<void>(),
         throwsA(isA<ArchiveException>()));
     await Future<void>.delayed(Duration.zero);
     cancel.cancel();
@@ -198,16 +212,26 @@ void main() {
     expect(dedicated.closed, true);
     expect(shared.closed, false);
   });
-  test('unsupported token store fails closed without credential access', () async {
+  test('unsupported token store fails closed without credential access',
+      () async {
     final store = _UnsupportedTokens();
     var sends = 0;
-    final dedicated = StreamClient((_) async { sends++; return response(Stream.empty()); });
-    final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: store, archiveClientFactory: () => dedicated);
+    final dedicated = StreamClient((_) async {
+      sends++;
+      return response(Stream.empty());
+    });
+    final client = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: store,
+        archiveClientFactory: () => dedicated);
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
-    await expectLater(client.streamAccountArchive('proof', cancel, session: capture()).drain<void>(),
-        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    await expectLater(
+        client
+            .streamAccountArchive('proof', cancel, session: capture())
+            .drain<void>(),
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     expect(store.reads, 0);
     expect(sends, 0);
     cancel.cancel();
@@ -216,14 +240,23 @@ void main() {
   test('account switch during credential read prevents dispatch', () async {
     final store = _DelayedReadTokens(tokens('a', 'refresh-a'));
     var sends = 0;
-    final dedicated = StreamClient((_) async { sends++; return response(Stream.empty()); });
-    final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: store, archiveClientFactory: () => dedicated);
+    final dedicated = StreamClient((_) async {
+      sends++;
+      return response(Stream.empty());
+    });
+    final client = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: store,
+        archiveClientFactory: () => dedicated);
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
-    final pending = client.streamAccountArchive('proof', cancel, session: capture()).drain<void>();
-    final rejected = expectLater(pending, throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    final pending = client
+        .streamAccountArchive('proof', cancel, session: capture())
+        .drain<void>();
+    final rejected = expectLater(
+        pending,
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     await store.started.future;
     auth.transition('account-b');
     store.release.complete();
@@ -235,21 +268,30 @@ void main() {
 
   test('stale session before subscription fails before dispatch', () async {
     var sends = 0;
-    final dedicated = StreamClient((_) async { sends++; return response(Stream.empty()); });
-    final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
+    final dedicated = StreamClient((_) async {
+      sends++;
+      return response(Stream.empty());
+    });
+    final client = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
         tokenStore: MemoryTokenStore(tokens('a', 'r')),
         archiveClientFactory: () => dedicated);
     addTearDown(client.close);
     final session = capture();
     auth.transition(null);
     final cancel = ArchiveCancellation();
-    await expectLater(client.streamAccountArchive('proof', cancel, session: session).drain<void>(),
-        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    await expectLater(
+        client
+            .streamAccountArchive('proof', cancel, session: session)
+            .drain<void>(),
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     expect(sends, 0);
     cancel.cancel();
   });
 
-  test('invalidation while expiry body arrives prevents refresh and retry', () async {
+  test('invalidation while expiry body arrives prevents refresh and retry',
+      () async {
     final started = Completer<void>();
     final release = Completer<void>();
     var sends = 0, refreshes = 0;
@@ -258,15 +300,28 @@ void main() {
       await release.future;
       yield utf8.encode('{"error":{"code":"TOKEN_EXPIRED"}}');
     }
-    final dedicated = StreamClient((_) async { sends++; return response(errorBody(), 401, 'application/json'); });
-    final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: MemoryTokenStore(tokens('a', 'r')), archiveClientFactory: () => dedicated,
-        httpClient: MockClient((_) async { refreshes++; return http.Response('', 500); }));
+
+    final dedicated = StreamClient((_) async {
+      sends++;
+      return response(errorBody(), 401, 'application/json');
+    });
+    final client = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: MemoryTokenStore(tokens('a', 'r')),
+        archiveClientFactory: () => dedicated,
+        httpClient: MockClient((_) async {
+          refreshes++;
+          return http.Response('', 500);
+        }));
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
-    final pending = client.streamAccountArchive('proof', cancel, session: capture()).drain<void>();
-    final rejected = expectLater(pending, throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    final pending = client
+        .streamAccountArchive('proof', cancel, session: capture())
+        .drain<void>();
+    final rejected = expectLater(
+        pending,
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     await started.future;
     auth.transition('account-b');
     release.complete();
@@ -276,7 +331,8 @@ void main() {
     cancel.cancel();
   });
 
-  test('transition stops later chunks but cannot retract an earlier chunk', () async {
+  test('transition stops later chunks but cannot retract an earlier chunk',
+      () async {
     final firstDelivered = Completer<void>();
     final release = Completer<void>();
     Stream<List<int>> chunks() async* {
@@ -284,16 +340,25 @@ void main() {
       await release.future;
       yield utf8.encode('second');
     }
+
     final dedicated = StreamClient((_) async => response(chunks()));
-    final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: MemoryTokenStore(tokens('a', 'r')), archiveClientFactory: () => dedicated);
+    final client = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: MemoryTokenStore(tokens('a', 'r')),
+        archiveClientFactory: () => dedicated);
     addTearDown(client.close);
     final cancel = ArchiveCancellation();
     final delivered = <int>[];
-    final operation = client.streamAccountArchive('proof', cancel, session: capture())
-        .forEach((chunk) { delivered.addAll(chunk); if (!firstDelivered.isCompleted) firstDelivered.complete(); });
-    final rejected = expectLater(operation, throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    final operation = client
+        .streamAccountArchive('proof', cancel, session: capture())
+        .forEach((chunk) {
+      delivered.addAll(chunk);
+      if (!firstDelivered.isCompleted) firstDelivered.complete();
+    });
+    final rejected = expectLater(
+        operation,
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     await firstDelivered.future;
     auth.transition('account-b');
     release.complete();
@@ -303,8 +368,10 @@ void main() {
   });
 
   for (final returnToA in [false, true]) {
-    test(returnToA ? 'A to B to A rejects a delayed archive response' :
-        'logout rejects a delayed archive response', () async {
+    test(
+        returnToA
+            ? 'A to B to A rejects a delayed archive response'
+            : 'logout rejects a delayed archive response', () async {
       final started = Completer<void>();
       final release = Completer<void>();
       final dedicated = StreamClient((_) async {
@@ -312,15 +379,20 @@ void main() {
         await release.future;
         return response(Stream.value(utf8.encode('private old response')));
       });
-      final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-          tokenStore: MemoryTokenStore(tokens('a', 'r')), archiveClientFactory: () => dedicated);
+      final client = ApiClient(
+          baseUri: Uri.parse('https://api.example.test/api/v1/'),
+          tokenStore: MemoryTokenStore(tokens('a', 'r')),
+          archiveClientFactory: () => dedicated);
       addTearDown(client.close);
       final cancel = ArchiveCancellation();
       final delivered = <int>[];
-      final operation = client.streamAccountArchive('proof', cancel, session: capture())
+      final operation = client
+          .streamAccountArchive('proof', cancel, session: capture())
           .forEach(delivered.addAll);
-      final rejected = expectLater(operation, throwsA(isA<ApiException>()
-          .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+      final rejected = expectLater(
+          operation,
+          throwsA(isA<ApiException>()
+              .having((e) => e.code, 'code', 'SESSION_CHANGED')));
       await started.future;
       auth.transition(returnToA ? 'account-b' : null);
       if (returnToA) auth.transition('account-a');
@@ -331,7 +403,6 @@ void main() {
       cancel.cancel();
     });
   }
-
 }
 
 class StreamClient extends http.BaseClient {

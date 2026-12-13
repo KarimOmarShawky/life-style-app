@@ -42,8 +42,10 @@ test('unrelated native features on the shared bridge remain', () => {
     'accountArchiveBridge?.onActivityResult(', 'focusShieldBridge?.close()']) {
     assert.ok(main.includes(marker), `missing surviving bridge marker: ${marker}`);
   }
-  assert.ok(read(`${base}AndroidManifest.xml`).includes('android:name=".AlarmReceiver"'));
-  assert.ok(read(nativePath('AlarmReceiver')).includes('class AlarmReceiver'));
+  // Dead AlarmReceiver (no sender ever existed) was removed in the
+  // 2026-12 security fixes; pin that it stays gone.
+  assert.ok(!read(`${base}AndroidManifest.xml`).includes('AlarmReceiver'));
+  assert.ok(!existsSync(new URL(`../${nativePath('AlarmReceiver')}`, import.meta.url)));
   const retired = read('mobile-app/mobile/lib/data/retired_wallet_cleanup.dart');
   const reminders = read('mobile-app/mobile/lib/features/money/data/subscription_reminders.dart');
   assert.ok(retired.includes('com.example.lifestyle_mobile/native_voice'));

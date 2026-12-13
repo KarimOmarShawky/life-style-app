@@ -78,6 +78,9 @@ class _FakeSettings implements AiSettingsClient {
   }
 
   @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async {
     throw UnimplementedError();
   }
@@ -114,7 +117,8 @@ class _Gateway implements AiBackendGateway {
 // keeping all HTTP and credentials synthetic.
 class _ConsentTokens implements SessionBoundTokenStore {
   final SessionTokens value = SessionTokens(
-    accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+    accessToken: 'synthetic-access',
+    refreshToken: 'synthetic-refresh',
     accessTokenExpiresAt: DateTime.utc(2030),
     refreshTokenExpiresAt: DateTime.utc(2030),
   );
@@ -123,20 +127,29 @@ class _ConsentTokens implements SessionBoundTokenStore {
     if (!current()) throw const StaleCredentialOperation();
     return value;
   }
+
   @override
   Future<SessionTokens?> read() async => value;
   @override
-  Future<void> write(SessionTokens tokens) async => throw UnsupportedError('not used');
+  Future<void> write(SessionTokens tokens) async =>
+      throw UnsupportedError('not used');
   @override
   Future<void> clear() async => throw UnsupportedError('not used');
   @override
-  Future<void> writeForSession(SessionTokens tokens, bool Function() current) async => throw UnsupportedError('not used');
+  Future<void> writeForSession(
+          SessionTokens tokens, bool Function() current) async =>
+      throw UnsupportedError('not used');
   @override
-  Future<void> clearForSession(bool Function() current) async => throw UnsupportedError('not used');
+  Future<void> clearForSession(bool Function() current) async =>
+      throw UnsupportedError('not used');
   @override
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() current) async => throw UnsupportedError('not used');
+  Future<bool> clearIfMatches(
+          SessionTokens expected, bool Function() current) async =>
+      throw UnsupportedError('not used');
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement, bool Function() current) async => throw UnsupportedError('not used');
+  Future<bool> replaceIfMatches(SessionTokens expected,
+          SessionTokens replacement, bool Function() current) async =>
+      throw UnsupportedError('not used');
 }
 
 class _ConsentSseClient extends http.BaseClient {
@@ -144,7 +157,8 @@ class _ConsentSseClient extends http.BaseClient {
   final _Gateway gateway;
   @override
   Future<http.StreamedResponse> send(http.BaseRequest raw) async {
-    if (raw is! http.Request || raw.method != 'POST' ||
+    if (raw is! http.Request ||
+        raw.method != 'POST' ||
         raw.url.path != '/api/v1/ai/assistant/turn/stream' ||
         raw.headers['authorization'] != 'Bearer synthetic-access') {
       throw StateError('Unexpected request');
@@ -243,8 +257,7 @@ Future<void> _settle(WidgetTester tester) async {
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
     await tester.pump(const Duration(milliseconds: 50));
-    if (i >= 40 &&
-        find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+    if (i >= 40 && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
       break;
     }
   }
@@ -273,7 +286,8 @@ void main() {
       ['{"text":"Three tasks left."}', '[DONE]'],
     ]);
     final settings = _FakeSettings(_snapshot(version: 1));
-    await _pump(tester, settings: settings, gateway: gateway, guardedGateway: true);
+    await _pump(tester,
+        settings: settings, gateway: gateway, guardedGateway: true);
 
     await _send(tester, 'What is left today?');
 

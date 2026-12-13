@@ -52,14 +52,16 @@ class _Repository extends AuthRepository {
   @override
   Future<AppUser?> restoreSession() async => _user('A');
   @override
-  Future<AppUser> login({required String email, required String password}) async {
+  Future<AppUser> login(
+      {required String email, required String password}) async {
     await store.write(_token('B'));
     return _user('B');
   }
 }
 
 void main() {
-  testWidgets('characterizes a modal across a real controller transition', (tester) async {
+  testWidgets('characterizes a modal across a real controller transition',
+      (tester) async {
     const labels = AppLocalizations(Locale('en'));
     const reply = 'Synthetic A reply';
     final requests = <http.Request>[];
@@ -67,7 +69,10 @@ void main() {
     final transport = MockClient((request) async {
       requests.add(request);
       return http.Response(
-        jsonEncode({'success': true, 'data': {'reported': true}}),
+        jsonEncode({
+          'success': true,
+          'data': {'reported': true}
+        }),
         201,
         headers: {'content-type': 'application/json'},
       );
@@ -81,7 +86,11 @@ void main() {
       authRepositoryProvider.overrideWithValue(_Repository(api, store)),
       aiReportsClientProvider.overrideWithValue(ApiAiReportsClient(api)),
     ]);
-    addTearDown(() { container.dispose(); api.close(); transport.close(); });
+    addTearDown(() {
+      container.dispose();
+      api.close();
+      transport.close();
+    });
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
@@ -95,11 +104,13 @@ void main() {
         ],
         home: Consumer(builder: (context, ref, _) {
           final auth = ref.watch(authProvider);
-          return Scaffold(body: auth.when(
+          return Scaffold(
+              body: auth.when(
             loading: () => const Text('loading'),
             error: (_, __) => const Text('auth error'),
             data: (user) => user?.id == 'A'
-                ? const AiReportButton(surface: AiReportSurface.assistant, replyText: reply)
+                ? const AiReportButton(
+                    surface: AiReportSurface.assistant, replyText: reply)
                 : Text('account ${user?.id}'),
           ));
         }),
@@ -112,7 +123,9 @@ void main() {
     expect(find.text(labels.aiReportTitle), findsOneWidget);
 
     // Invoke the production controller, not an actual sign-out/sign-in UI.
-    await container.read(authProvider.notifier).signIn(email: 'B@example.test', password: 'synthetic');
+    await container
+        .read(authProvider.notifier)
+        .signIn(email: 'B@example.test', password: 'synthetic');
     await tester.pumpAndSettle();
     expect(container.read(authProvider).asData?.value?.id, 'B');
     expect(find.text(labels.aiReportTitle), findsOneWidget,
@@ -125,7 +138,8 @@ void main() {
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(requests, hasLength(1));
-    expect(requests.single.headers['authorization'], 'Bearer synthetic-access-B');
+    expect(
+        requests.single.headers['authorization'], 'Bearer synthetic-access-B');
     expect(jsonDecode(requests.single.body), containsPair('replyText', reply));
     expect(tester.takeException(), isNull);
   });

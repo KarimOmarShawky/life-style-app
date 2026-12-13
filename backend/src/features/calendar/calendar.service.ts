@@ -33,8 +33,13 @@ export class CalendarService {
     if (!reminders || reminders.length === 0) {
       return [];
     }
+    if (reminders.length > 10) {
+      throw AppError.validation([
+        { field: 'reminders', message: 'At most 10 reminders per event' }
+      ]);
+    }
 
-    return reminders.map((r, index) => {
+    const processed = reminders.map((r, index) => {
       const channel = r.channel ?? 'push';
       let remindAtDate: Date;
       let offset: number | null = null;
@@ -59,11 +64,33 @@ export class CalendarService {
         ]);
       }
 
+      // Past-due reminders are the email-bombing vector (audit B-02):
+      // thousands of already-due email reminders drain at 50/minute.
+      // A 5-minute grace absorbs clock skew and "remind me now" flows.
+      if (remindAtDate.getTime() < Date.now() - 5 * 60_000) {
+        throw AppError.validation([
+          {
+            field: `reminders[${index}].remindAt`,
+            message: 'Reminder time must not be in the past'
+          }
+        ]);
+      }
+
       return {
         channel,
         remindAt: remindAtDate,
         offsetMinutes: offset
       };
+    });
+
+    // Identical channel+time duplicates deliver nothing extra; collapse
+    // them instead of storing (and sending) copies.
+    const seen = new Set<string>();
+    return processed.filter((reminder) => {
+      const key = `${reminder.channel}:${reminder.remindAt.getTime()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
   }
 
@@ -242,6 +269,12 @@ export class CalendarService {
       throw AppError.notFound('Event not found');
     }
 
+    const existing = await this.calendarRepository.listRemindersForEvent(userId, eventId);
+    if (existing.length >= 10) {
+      throw AppError.validation([
+        { field: 'reminders', message: 'At most 10 reminders per event' }
+      ]);
+    }
     const processed = this.processReminders(event.startAt, [input])[0];
     if (!processed) {
       throw AppError.validation([{ field: 'reminders', message: 'Invalid reminder' }]);

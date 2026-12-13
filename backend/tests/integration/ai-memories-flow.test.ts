@@ -74,7 +74,7 @@ describe('Explicit AI memory (AI-3) on PostgreSQL', () => {
       )
     ).rows[0].n as number;
 
-  it('saves only with both switches on; lists, edits and deletes at any time', async () => {
+  it('saves/edits only with both switches on; lists and deletes at any time', async () => {
     const { tokens } = await register('memory@example.com');
     const token = tokens.accessToken;
     const off = await create(token, { kind: 'fact', content: 'I work nights' });
@@ -107,12 +107,13 @@ describe('Explicit AI memory (AI-3) on PostgreSQL', () => {
     expect(edited.status).toBe(200);
     expect(edited.body.data).toMatchObject({ id, kind: 'fact', content: 'Very short answers' });
 
-    // With both switches off the memory can still be seen, corrected and deleted.
+    // With both switches off the memory can still be seen and deleted,
+    // but not rewritten to egress later on re-enable (D-06).
     expect(
       (await settings(token, { memoryEnabled: false, explicitMemoryEnabled: false })).status
     ).toBe(200);
     expect((await list(token)).body.data.items).toHaveLength(1);
-    expect((await edit(token, id, { content: 'Short' })).status).toBe(200);
+    expect((await edit(token, id, { content: 'Short' })).status).toBe(403);
     expect((await remove(token, id)).status).toBe(204);
     expect((await remove(token, id)).status).toBe(404);
     expect((await list(token)).body.data.items).toEqual([]);

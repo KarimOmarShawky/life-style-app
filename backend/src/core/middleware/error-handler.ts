@@ -149,6 +149,20 @@ export function globalErrorHandler(
         );
         return;
       }
+      // 22003 numeric out of range, 22001 string too long, 22021 invalid
+      // character (e.g. NUL): client magnitude errors, not 500s (B-06).
+      case '22003':
+      case '22001':
+      case '22021': {
+        res.status(400).json(
+          errorResponse({
+            code: 'VALIDATION_ERROR',
+            message: 'Supplied value is out of range',
+            requestId
+          })
+        );
+        return;
+      }
       case '22P02': {
         res
           .status(400)

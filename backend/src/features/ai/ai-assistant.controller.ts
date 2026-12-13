@@ -16,11 +16,12 @@ import type { AuthenticatedUserContext } from '../../core/security/session-valid
 import {
   isSafetyBlock,
   unsupportedDenial,
-  type AiAssistantDenial,
   type AiAssistantService
 } from './application/ai-assistant.service.js';
 import { aiAssistantTurnSchema } from './ai-assistant.validation.js';
 import { mapAiProviderError } from './ai.service.js';
+import type { AiStreamGuard } from './ai.routes.js';
+import { SseStream } from './sse.js';
 
 /** Validation and app errors pass through; provider failures become safe 502/503s. */
 function toClientError(err: unknown): unknown {
@@ -28,7 +29,10 @@ function toClientError(err: unknown): unknown {
 }
 
 export class AiAssistantController {
-  constructor(private readonly assistant: AiAssistantService) {}
+  constructor(
+    private readonly assistant: AiAssistantService,
+    private readonly streamGuard?: AiStreamGuard
+  ) {}
 
   public turn = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -42,6 +46,7 @@ export class AiAssistantController {
 
   public turnStream = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const abort = new AbortController();
+    const sse = new SseStream(req, res, this.streamGuard);
     let sentText = false;
     try {
       const user = this.requireUser(req);
@@ -49,47 +54,43 @@ export class AiAssistantController {
       req.on('close', () => abort.abort());
       const outcome = await this.assistant.prepare(user, body, abort.signal);
 
-      res.status(200);
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-      res.flushHeaders();
-
+      sse.start();
       if ('denied' in outcome) {
-        this.writeDenial(res, outcome.denied);
+        await sse.writeJson(outcome.denied);
+        await sse.writeDone();
+        sse.end();
         return;
       }
       for await (const chunk of this.assistant.stream(outcome.prepared)) {
-        if (abort.signal.aborted) break;
+        if (!(await sse.stillAllowed(abort.signal))) {
+          abort.abort();
+          break;
+        }
         sentText = true;
-        res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+        await sse.writeJson({ text: chunk });
       }
-      if (!abort.signal.aborted) res.write('data: [DONE]\n\n');
-      res.end();
+      if (!abort.signal.aborted) await sse.writeDone();
+      sse.end();
     } catch (err) {
       if (abort.signal.aborted) {
-        if (!res.writableEnded) res.end();
+        sse.end();
         return;
       }
       if (res.headersSent) {
         mapAiProviderError(err); // logs the failure kind only, never content
         if (!sentText && isSafetyBlock(err)) {
-          this.writeDenial(res, unsupportedDenial);
+          await sse.writeJson(unsupportedDenial);
+          await sse.writeDone();
+          sse.end();
           return;
         }
-        res.write(`data: ${JSON.stringify({ error: 'stream_failed' })}\n\n`);
-        res.end();
+        await sse.writeJson({ error: 'stream_failed' });
+        sse.end();
         return;
       }
       next(toClientError(err));
     }
   };
-
-  private writeDenial(res: Response, denial: AiAssistantDenial): void {
-    res.write(`data: ${JSON.stringify(denial)}\n\n`);
-    res.write('data: [DONE]\n\n');
-    res.end();
-  }
 
   private requireUser(req: Request): AuthenticatedUserContext {
     if (!req.user) {

@@ -37,7 +37,12 @@ export class NotesService {
     }
 
     try {
-      const { note, links } = await this.notesRepository.createNote(userId, input, input.links);
+      const { note, links } = await this.notesRepository.createNote(
+        userId,
+        input,
+        input.links,
+        MAX_NOTES_PER_USER
+      );
       return toNoteDto(note, links);
     } catch (err: unknown) {
       const dbErr = err as { code?: string; constraint?: string };

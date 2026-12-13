@@ -190,8 +190,8 @@ describe('Calendar & Time Blocking Integration Tests', () => {
         .set('Authorization', `Bearer ${tokens.accessToken}`)
         .send({
           title: 'Dentist Appointment',
-          startAt: '2026-10-02T14:00:00.000Z',
-          endAt: '2026-10-02T15:00:00.000Z',
+          startAt: '2027-10-02T14:00:00.000Z',
+          endAt: '2027-10-02T15:00:00.000Z',
           timezone: 'UTC',
           reminders: [
             {
@@ -375,8 +375,8 @@ describe('Calendar & Time Blocking Integration Tests', () => {
         .set('Authorization', `Bearer ${tokens.accessToken}`)
         .send({
           title: 'Design Review',
-          startAt: '2026-10-01T15:00:00.000Z',
-          endAt: '2026-10-01T16:00:00.000Z',
+          startAt: '2027-10-01T15:00:00.000Z',
+          endAt: '2027-10-01T16:00:00.000Z',
           timezone: 'UTC'
         });
       const eventId = createRes.body.data.event.id;
@@ -410,20 +410,20 @@ describe('Calendar & Time Blocking Integration Tests', () => {
 
       expect(delRemRes.status).toBe(204);
 
-      // 5. Query Agenda for 2026-10-01
+      // 5. Query Agenda for 2027-10-01
       const agendaRes = await request(app)
         .get('/api/v1/events/agenda')
-        .query({ date: '2026-10-01' })
+        .query({ date: '2027-10-01' })
         .set('Authorization', `Bearer ${tokens.accessToken}`);
 
       expect(agendaRes.status).toBe(200);
       expect(agendaRes.body.data.totalEvents).toBe(1);
       expect(agendaRes.body.data.events[0].id).toBe(eventId);
 
-      // 6. Query Agenda for 2026-10-02 -> 0 events
+      // 6. Query Agenda for 2027-10-02 -> 0 events
       const nextDayRes = await request(app)
         .get('/api/v1/events/agenda')
-        .query({ date: '2026-10-02' })
+        .query({ date: '2027-10-02' })
         .set('Authorization', `Bearer ${tokens.accessToken}`);
 
       expect(nextDayRes.status).toBe(200);

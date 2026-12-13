@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Explicit network policy (audit C-06): cleartext off everywhere, system
+     trust anchors only (no user-installed CAs). Note Dart's HttpClient uses
+     its own bundled roots and ignores this file; this governs native/plugin
+     traffic. Certificate pinning decision: docs/security/mobile-network.md -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

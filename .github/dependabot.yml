@@ -1,0 +1,49 @@
+# Automated dependency updates (audit E-M5). Weekly, grouped where noisy.
+# SHA-pinned GitHub Actions are kept current by the github-actions entry.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      backend-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /tools/security
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+  - package-ecosystem: pub
+    directory: /mobile-app/mobile
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+  - package-ecosystem: gradle
+    directory: /mobile-app/mobile/android
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+  - package-ecosystem: docker
+    directory: /mobile-app
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps

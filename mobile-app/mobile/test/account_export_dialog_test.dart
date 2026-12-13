@@ -13,6 +13,20 @@ void main() {
     writes.clear();
     fail = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.example.lifestyle_mobile/window_security'),
+            (call) async {
+      if (call.method == 'copySensitive') {
+        final args = call.arguments as Map<Object?, Object?>;
+        writes.add(MethodCall('Clipboard.setData', {'text': args['text']}));
+        if (fail) {
+          throw PlatformException(code: 'PRIVATE', message: 'provider-secret');
+        }
+        return true;
+      }
+      return null;
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
         writes.add(call);
@@ -26,6 +40,10 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.example.lifestyle_mobile/window_security'),
+            null);
   });
 
   Future<void> open(WidgetTester tester) async {
@@ -97,7 +115,7 @@ void main() {
     fail = false;
     await tester.tap(find.text('Copy metadata export'));
     await tester.pumpAndSettle();
-    expect(writes, hasLength(2));
+    expect(writes, hasLength(3)); // native attempt, fallback attempt, retry
     expect(find.text('Copied to clipboard. Close this screen when finished.'),
         findsOneWidget);
     expect(tester.takeException(), isNull);

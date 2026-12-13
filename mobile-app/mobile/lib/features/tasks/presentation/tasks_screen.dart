@@ -709,283 +709,308 @@ Future<void> _showSmartQuickAdd(
   var busy = false;
   var ringAsAlarm = false;
   String? error;
+  // The exact text whose AI parse the user has seen in the preview and
+  // confirmed (D-04): an AI result is never turned into a task unseen.
+  String? aiConfirmedForText;
 
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => OwnedDialog(
       controllers: [controller],
       child: Consumer(
-      builder: (context, dialogRef, _) {
-        dialogRef.watch(authTransitionSignalProvider);
-        if (!session.isCurrent) {
-          final route = ModalRoute.of(dialogContext);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!dialogContext.mounted) return;
-            controller.clear();
-            parsed = null;
-            if (route != null && route.isActive) {
-              Navigator.of(dialogContext).removeRoute(route);
-            }
-          });
-          return const SizedBox.shrink();
-        }
-        return StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> submit() async {
-            if (!session.isCurrent) return;
-            final rawText = controller.text.trim();
-            if (rawText.isEmpty) return;
-            setDialogState(() {
-              busy = true;
-              error = null;
+        builder: (context, dialogRef, _) {
+          dialogRef.watch(authTransitionSignalProvider);
+          if (!session.isCurrent) {
+            final route = ModalRoute.of(dialogContext);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!dialogContext.mounted) return;
+              controller.clear();
+              parsed = null;
+              if (route != null && route.isActive) {
+                Navigator.of(dialogContext).removeRoute(route);
+              }
             });
-            try {
-              // On-device parsing by default (P0-F2/F4); the AI proxy is
-              // used only after the account opted in from Profile.
-              var p = parsed ?? SmartTaskParser.parse(rawText);
-              try {
-                if (await ref.read(aiTaskParsingProvider.notifier).enabledForSession(session)) {
-                  session.requireCurrent();
-                  p = await SmartTaskParser.parseAsync(rawText, useAi: true, session: session);
-                }
-              } catch (_) {}
-              session.requireCurrent();
-
-              final task = await ref.read(tasksRepositoryProvider).createTask(
-                    session: session,
-                    title: p.title,
-                    dueDate: p.dueDate,
-                    dueTime: p.dueTime,
-                  );
-              session.requireCurrent();
-
-              if (p.scheduledDateTime != null &&
-                  p.scheduledDateTime!.isAfter(DateTime.now())) {
-                await NotificationService.instance
-                    .requestPermissionsIfNeeded(exactAlarms: true);
-                session.requireCurrent();
-                // Generic title: the task name is never the lock-screen
-                // headline (P0-F1). A normal reminder unless the user chose
-                // an alarm; the shared policy decides when it arrives (G2).
-                await NotificationScheduler.instance.scheduleForSession(
-                  session: session,
-                  id: task.id.hashCode,
-                  kind: ReminderKind.task,
-                  tier: _reminderTier(ringAsAlarm),
-                  title: l10n.taskReminderTitle,
-                  body: task.title,
-                  at: p.scheduledDateTime!,
-                );
-              }
-
-              session.requireCurrent();
-              ref.invalidate(tasksProvider);
-
-              if (dialogContext.mounted) {
-                Navigator.of(dialogContext).pop();
-              }
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(l10n.taskAddedEnc(task.title)),
-                  ),
-                );
-              }
-            } catch (e) {
-              if (!session.isCurrent) return;
-              if (dialogContext.mounted) {
-                setDialogState(() => error = _safeMessage(e));
-              }
-            } finally {
-              if (session.isCurrent && dialogContext.mounted) {
-                setDialogState(() => busy = false);
-              }
-            }
+            return const SizedBox.shrink();
           }
-
-          return AlertDialog(
-            title: Row(
-              children: [
-                const Icon(Icons.auto_awesome, color: Colors.amber, size: 24),
-                const SizedBox(width: 8),
-                Expanded(child: Text(l10n.smartAdd)),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      hintText: l10n.smartAddHint,
-                      hintStyle: const TextStyle(fontSize: 13),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onChanged: (val) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              Future<void> submit() async {
+                if (!session.isCurrent) return;
+                final rawText = controller.text.trim();
+                if (rawText.isEmpty) return;
+                setDialogState(() {
+                  busy = true;
+                  error = null;
+                });
+                try {
+                  // On-device parsing by default (P0-F2/F4); the AI proxy is
+                  // used only after the account opted in from Profile.
+                  var p = parsed ?? SmartTaskParser.parse(rawText);
+                  var usedAi = false;
+                  try {
+                    if (await ref
+                        .read(aiTaskParsingProvider.notifier)
+                        .enabledForSession(session)) {
+                      session.requireCurrent();
+                      p = await SmartTaskParser.parseAsync(rawText,
+                          useAi: true, session: session);
+                      usedAi = true;
+                    }
+                  } catch (_) {}
+                  session.requireCurrent();
+                  if (usedAi && aiConfirmedForText != rawText) {
+                    // Show the AI parse in the preview and wait for a second,
+                    // confirming tap instead of creating the task immediately.
+                    if (dialogContext.mounted) {
                       setDialogState(() {
-                        parsed = SmartTaskParser.parse(val);
+                        parsed = p;
+                        aiConfirmedForText = rawText;
+                        busy = false;
                       });
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  // Quick suggested clips
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.schedule, size: 14),
-                          label: Text(l10n.quickClip30MinLabel,
-                              style: const TextStyle(fontSize: 11)),
-                          onPressed: () {
-                            final text = l10n.quickClip30MinText;
-                            controller.text = text;
-                            setDialogState(
-                                () => parsed = SmartTaskParser.parse(text));
-                          },
-                        ),
-                        const SizedBox(width: 6),
-                        ActionChip(
-                          avatar: const Icon(Icons.calendar_today, size: 14),
-                          label: Text(l10n.quickClipTomorrow7PMLabel,
-                              style: const TextStyle(fontSize: 11)),
-                          onPressed: () {
-                            final text = l10n.quickClipTomorrow7PMText;
-                            controller.text = text;
-                            setDialogState(
-                                () => parsed = SmartTaskParser.parse(text));
-                          },
-                        ),
-                        const SizedBox(width: 6),
-                        ActionChip(
-                          avatar: const Icon(Icons.alarm, size: 14),
-                          label: Text(l10n.quickClip2HoursLabel,
-                              style: const TextStyle(fontSize: 11)),
-                          onPressed: () {
-                            final text = l10n.quickClip2HoursText;
-                            controller.text = text;
-                            setDialogState(
-                                () => parsed = SmartTaskParser.parse(text));
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  if (parsed != null && parsed!.title.isNotEmpty) ...[
-                    Card(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primaryContainer
-                          .withAlpha(80),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    }
+                    return;
+                  }
+
+                  final task =
+                      await ref.read(tasksRepositoryProvider).createTask(
+                            session: session,
+                            title: p.title,
+                            dueDate: p.dueDate,
+                            dueTime: p.dueTime,
+                          );
+                  session.requireCurrent();
+
+                  if (p.scheduledDateTime != null &&
+                      p.scheduledDateTime!.isAfter(DateTime.now())) {
+                    await NotificationService.instance
+                        .requestPermissionsIfNeeded(exactAlarms: true);
+                    session.requireCurrent();
+                    // Generic title: the task name is never the lock-screen
+                    // headline (P0-F1). A normal reminder unless the user chose
+                    // an alarm; the shared policy decides when it arrives (G2).
+                    await NotificationScheduler.instance.scheduleForSession(
+                      session: session,
+                      id: task.id.hashCode,
+                      kind: ReminderKind.task,
+                      tier: _reminderTier(ringAsAlarm),
+                      title: l10n.taskReminderTitle,
+                      body: task.title,
+                      at: p.scheduledDateTime!,
+                    );
+                  }
+
+                  session.requireCurrent();
+                  ref.invalidate(tasksProvider);
+
+                  if (dialogContext.mounted) {
+                    Navigator.of(dialogContext).pop();
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.taskAddedEnc(task.title)),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    );
+                  }
+                } catch (e) {
+                  if (!session.isCurrent) return;
+                  if (dialogContext.mounted) {
+                    setDialogState(() => error = _safeMessage(e));
+                  }
+                } finally {
+                  if (session.isCurrent && dialogContext.mounted) {
+                    setDialogState(() => busy = false);
+                  }
+                }
+              }
+
+              return AlertDialog(
+                title: Row(
+                  children: [
+                    const Icon(Icons.auto_awesome,
+                        color: Colors.amber, size: 24),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(l10n.smartAdd)),
+                  ],
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          hintText: l10n.smartAddHint,
+                          hintStyle: const TextStyle(fontSize: 13),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onChanged: (val) {
+                          setDialogState(() {
+                            parsed = SmartTaskParser.parse(val);
+                            aiConfirmedForText = null;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      // Quick suggested clips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
                           children: [
-                            Row(
-                              children: [
-                                const Icon(Icons.check_circle,
-                                    size: 16, color: Colors.green),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    '${l10n.detectedTitle}: ${parsed!.title}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            ActionChip(
+                              avatar: const Icon(Icons.schedule, size: 14),
+                              label: Text(l10n.quickClip30MinLabel,
+                                  style: const TextStyle(fontSize: 11)),
+                              onPressed: () {
+                                final text = l10n.quickClip30MinText;
+                                controller.text = text;
+                                setDialogState(
+                                    () => parsed = SmartTaskParser.parse(text));
+                              },
                             ),
-                            if (parsed!.dueDate != null) ...[
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
+                            const SizedBox(width: 6),
+                            ActionChip(
+                              avatar:
                                   const Icon(Icons.calendar_today, size: 14),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${l10n.detectedDate}: ${parsed!.dueDate}',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            if (parsed!.dueTime != null) ...[
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  const Icon(Icons.alarm,
-                                      size: 14, color: Colors.deepOrange),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${l10n.detectedTime}: ${parsed!.dueTime}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.deepOrange,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              label: Text(l10n.quickClipTomorrow7PMLabel,
+                                  style: const TextStyle(fontSize: 11)),
+                              onPressed: () {
+                                final text = l10n.quickClipTomorrow7PMText;
+                                controller.text = text;
+                                setDialogState(
+                                    () => parsed = SmartTaskParser.parse(text));
+                              },
+                            ),
+                            const SizedBox(width: 6),
+                            ActionChip(
+                              avatar: const Icon(Icons.alarm, size: 14),
+                              label: Text(l10n.quickClip2HoursLabel,
+                                  style: const TextStyle(fontSize: 11)),
+                              onPressed: () {
+                                final text = l10n.quickClip2HoursText;
+                                controller.text = text;
+                                setDialogState(
+                                    () => parsed = SmartTaskParser.parse(text));
+                              },
+                            ),
                           ],
                         ),
                       ),
-                    ),
-                  ],
-                  if (parsed?.dueTime != null)
-                    _RingAsAlarmSwitch(
-                      value: ringAsAlarm,
-                      enabled: !busy,
-                      onChanged: (value) {
-                        setDialogState(() => ringAsAlarm = value);
-                      },
-                    ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ],
+                      const SizedBox(height: 14),
+                      if (parsed != null && parsed!.title.isNotEmpty) ...[
+                        Card(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primaryContainer
+                              .withAlpha(80),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(Icons.check_circle,
+                                        size: 16, color: Colors.green),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        '${l10n.detectedTitle}: ${parsed!.title}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (parsed!.dueDate != null) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.calendar_today,
+                                          size: 14),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${l10n.detectedDate}: ${parsed!.dueDate}',
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                                if (parsed!.dueTime != null) ...[
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.alarm,
+                                          size: 14, color: Colors.deepOrange),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${l10n.detectedTime}: ${parsed!.dueTime}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.deepOrange,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (parsed?.dueTime != null)
+                        _RingAsAlarmSwitch(
+                          value: ringAsAlarm,
+                          enabled: !busy,
+                          onChanged: (value) {
+                            setDialogState(() => ringAsAlarm = value);
+                          },
+                        ),
+                      if (error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed:
+                        busy ? null : () => Navigator.of(dialogContext).pop(),
+                    child: Text(l10n.cancel),
+                  ),
+                  FilledButton.icon(
+                    onPressed: (busy || parsed == null || parsed!.title.isEmpty)
+                        ? null
+                        : submit,
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.add_task, size: 18),
+                    label: Text(ringAsAlarm ? l10n.saveAndSetAlarm : l10n.save),
+                  ),
                 ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed:
-                    busy ? null : () => Navigator.of(dialogContext).pop(),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton.icon(
-                onPressed: (busy || parsed == null || parsed!.title.isEmpty)
-                    ? null
-                    : submit,
-                icon: busy
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_task, size: 18),
-                label: Text(ringAsAlarm ? l10n.saveAndSetAlarm : l10n.save),
-              ),
-            ],
+              );
+            },
           );
         },
-      );
-      },
       ),
     ),
   );

@@ -63,13 +63,17 @@ void main() {
     expect(request.headers['authorization'], 'Bearer synthetic-access-A');
     api.invalidateSessionRetries();
     response.complete(http.Response(
-      jsonEncode({'success': true, 'data': {'reported': true}}),
+      jsonEncode({
+        'success': true,
+        'data': {'reported': true}
+      }),
       201,
       headers: {'content-type': 'application/json'},
     ));
     await expectLater(
       submission,
-      throwsA(isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      throwsA(
+          isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
     );
     // The mock has already received the request. Local rejection cannot undo
     // any effect a real server may have performed before responding.
@@ -83,7 +87,10 @@ void main() {
       final transport = MockClient((request) async {
         requests.add(request);
         return http.Response(
-          jsonEncode({'success': true, 'data': {'reported': true}}),
+          jsonEncode({
+            'success': true,
+            'data': {'reported': true}
+          }),
           201,
           headers: {'content-type': 'application/json'},
         );
@@ -133,8 +140,10 @@ void main() {
       expect(requests, hasLength(1));
       expect(requests.single.headers['authorization'],
           'Bearer synthetic-access-B');
-      expect(jsonDecode(requests.single.body), containsPair('replyText', reply));
-      expect(jsonDecode(requests.single.body), containsPair('surface', surface.wire));
+      expect(
+          jsonDecode(requests.single.body), containsPair('replyText', reply));
+      expect(jsonDecode(requests.single.body),
+          containsPair('surface', surface.wire));
       expect(tester.takeException(), isNull);
     });
   }

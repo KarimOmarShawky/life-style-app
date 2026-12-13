@@ -4,7 +4,7 @@ import '../infrastructure-safety.js';
  *
  * Implements Acceptance Tests:
  * - AC-AUTH-01: User registration (201, user, tokens, case-insensitive)
- * - AC-AUTH-02: Duplicate registration (409 EMAIL_ALREADY_REGISTERED)
+ * - AC-AUTH-02: Duplicate registration (409 REGISTRATION_FAILED, generic)
  * - AC-AUTH-03: Login with valid / invalid credentials
  * - AC-AUTH-06: Token refresh & rotation
  * - AC-AUTH-07: Token reuse detection & session revocation (ADR-041)
@@ -79,7 +79,7 @@ describe('Auth Flow Integration Tests', () => {
       });
 
     expect(dupRes.status).toBe(409);
-    expect(dupRes.body.error.code).toBe('EMAIL_ALREADY_REGISTERED');
+    expect(dupRes.body.error.code).toBe('REGISTRATION_FAILED');
   });
 
   it('AC-AUTH-03: Login succeeds with correct credentials, fails with 401 INVALID_CREDENTIALS on bad password or missing user', async () => {

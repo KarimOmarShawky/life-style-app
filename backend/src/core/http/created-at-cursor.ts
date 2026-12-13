@@ -1,10 +1,13 @@
 import { AppError } from '../errors/app-error.js';
+import { verifyCursor } from '../pagination/cursor-signing.js';
 
 /** Decode the opaque cursors emitted by created-at ordered list endpoints. */
 export function decodeCreatedAtCursor(raw: string): { id: string; createdAt: string } {
   try {
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw) || raw.length % 4 !== 0) throw new Error();
-    const value: unknown = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+    const payload = verifyCursor(raw);
+    if (payload === null) throw new Error();
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || payload.length % 4 !== 0) throw new Error();
+    const value: unknown = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
     const { id, createdAt } = value as Record<string, unknown>;
     if (

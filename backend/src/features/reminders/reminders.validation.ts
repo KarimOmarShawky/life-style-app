@@ -11,11 +11,11 @@ export const reminderParentKindSchema = z.enum(['task', 'habit', 'event', 'subsc
 
 const uuidSchema = z.guid('id must be a valid UUID');
 
-export const parentParamsSchema = z.object({
+export const parentParamsSchema = z.strictObject({
   id: uuidSchema
 });
 
-export const reminderParamsSchema = z.object({
+export const reminderParamsSchema = z.strictObject({
   id: uuidSchema,
   reminderId: uuidSchema
 });
@@ -36,7 +36,7 @@ export const createReminderSchema = z
   })
   .strict();
 
-export const listRemindersQuerySchema = z.object({
+export const listRemindersQuerySchema = z.strictObject({
   status: z.enum(['pending', 'processing', 'sent', 'failed', 'cancelled']).optional(),
   from: z
     .string()
@@ -110,7 +110,7 @@ export const updateUserReminderSchema = z
     }
   });
 
-export const reminderIdParamSchema = z.object({
+export const reminderIdParamSchema = z.strictObject({
   id: uuidSchema
 });
 

@@ -374,7 +374,11 @@ export class HabitsService {
     const habitIds = items.map((i) => i.habit.id);
 
     // Fetch checkins for today
-    const checkins = await this.habitsRepository.getAllCheckinsForHabits(userId, habitIds);
+    const checkins = await this.habitsRepository.getAllCheckinsForHabits(
+      userId,
+      habitIds,
+      userToday
+    );
     const todayCheckinsMap = new Map<string, 'done' | 'skipped'>();
     for (const c of checkins) {
       const dStr = formatDateOnly(c.checkin_date)!;

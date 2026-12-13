@@ -17,7 +17,7 @@ The LifeStyle API enforces a predictable catalog of machine-readable error codes
 | **403** | `FORBIDDEN` | Reserved for future authorization checks. |
 | **404** | `NOT_FOUND` | Resource does not exist OR is not owned by the authenticated user (ADR-038). |
 | **409** | `CONFLICT` | Generic state or database uniqueness constraint conflict. |
-| **409** | `EMAIL_ALREADY_REGISTERED` | User registration attempted with an already existing email address. |
+| **409** | `REGISTRATION_FAILED` | Registration could not be completed with these details (generic; does not confirm whether the email already has an account). |
 | **409** | `VERSION_CONFLICT` | Optimistic concurrency conflict; submitted version does not match current state. |
 | **409** | `TIMER_ALREADY_RUNNING` | Another timer session is already active for this user. |
 | **409** | `TIMER_NOT_RUNNING` | Attempted to stop a timer when no active session exists. |

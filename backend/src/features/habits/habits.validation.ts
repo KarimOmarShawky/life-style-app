@@ -4,8 +4,13 @@
  * Implements Section 14.8: Habits Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
-import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
+import {
+  boundedCalendarDaySchemaFor,
+  byWeekdaySchema,
+  calendarDaySchemaFor
+} from '../../core/validation/date-only.js';
 
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
@@ -16,8 +21,8 @@ export const habitCheckinStatusSchema = z.enum(['done', 'skipped']);
 export const habitRecurrenceSchema = z
   .object({
     freq: z.enum(['daily', 'weekly']),
-    interval: z.number().int().min(1).default(1),
-    byWeekday: z.array(z.number().int().min(1).max(7)).optional().nullable()
+    interval: z.number().int().min(1).max(365).default(1),
+    byWeekday: byWeekdaySchema.optional().nullable()
   })
   .strict()
   .refine(
@@ -45,7 +50,7 @@ export const createHabitSchema = z
       .max(5000, { message: 'Description must not exceed 5000 characters' })
       .optional()
       .nullable(),
-    startDate: calendarDaySchemaFor('startDate'),
+    startDate: boundedCalendarDaySchemaFor('startDate'),
     reminderTime: z
       .string()
       .regex(TIME_REGEX, { message: 'reminderTime must be in HH:mm format' })
@@ -89,9 +94,10 @@ export const updateHabitSchema = z
       .nullable(),
     goalId: z.guid({ message: 'goalId must be a valid UUID' }).optional().nullable(),
     recurrence: habitRecurrenceSchema.optional(),
-    version: z.number().int().min(1).optional()
+    version: z.number().int().min(1).max(2147483647).optional()
   })
-  .strict();
+  .strict()
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export type UpdateHabitInput = z.infer<typeof updateHabitSchema>;
 
@@ -134,10 +140,11 @@ export const listHabitsQuerySchema = z
     status: habitStatusSchema.optional(),
     limit: z
       .string()
+      .regex(/^\d+$/, 'limit must be a positive integer')
       .transform((val) => parseInt(val, 10))
       .pipe(z.number().min(1).max(100))
       .default(25),
-    cursor: z.string().optional()
+    cursor: z.string().max(512).optional()
   })
   .strict();
 

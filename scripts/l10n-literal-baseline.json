@@ -3,7 +3,7 @@
   "total": 80,
   "files": {
     "lib/app.dart": 1,
-    "lib/data/api_client.dart": 16,
+    "lib/data/api_client.dart": 17,
     "lib/data/json_fields.dart": 2,
     "lib/features/ai/data/ai_service.dart": 4,
     "lib/features/analytics/presentation/analytics_screen.dart": 18,

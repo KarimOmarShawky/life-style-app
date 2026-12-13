@@ -167,10 +167,9 @@ export class PgGoalsRepository implements GoalsRepository {
       query = query.where('progress_type', '=', filter.progressType);
     }
 
-    let ordered = query.orderBy('created_at', 'desc');
-    if (filter.limit !== undefined) {
-      ordered = ordered.limit(filter.limit);
-    }
+    const ordered = query
+      .orderBy('created_at', 'desc')
+      .limit(Math.min(500, Math.max(1, filter.limit ?? 500)));
     const rows = (await ordered.execute()) as unknown as GoalDbRow[];
 
     return rows.map(toGoalEntity);
@@ -289,6 +288,7 @@ export class PgGoalsRepository implements GoalsRepository {
       .where('user_id', '=', userId)
       .orderBy('sort_order', 'asc')
       .orderBy('created_at', 'asc')
+      .limit(500)
       .execute()) as unknown as MilestoneDbRow[];
 
     return rows.map(toMilestoneEntity);

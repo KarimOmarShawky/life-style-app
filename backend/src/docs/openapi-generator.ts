@@ -93,7 +93,7 @@ paths:
         '400':
           $ref: '#/components/responses/ValidationError'
         '409':
-          description: Email already registered
+          description: Registration could not be completed with these details (generic)
           content:
             application/json:
               schema:

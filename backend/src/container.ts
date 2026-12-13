@@ -15,7 +15,7 @@ import {
   PgTransactionRunner,
   type TransactionRunner
 } from './infrastructure/database/postgres/transaction-runner.js';
-import { getRedisClient } from './infrastructure/redis/redis-client.js';
+import { getRedisClient, getRateLimiterRedisClient } from './infrastructure/redis/redis-client.js';
 import {
   RedisRateLimiter,
   MemoryRateLimiter,
@@ -226,9 +226,15 @@ export function buildContainer(overrides?: Partial<AppContainer>): AppContainer 
   const transactionRunner = overrides?.transactionRunner ?? new PgTransactionRunner(db);
   const redis = overrides?.redis ?? getRedisClient();
 
+  // The limiter gets its own fail-fast Redis client: the shared client
+  // keeps BullMQ's unbounded-retry semantics and must never stall a
+  // request (audit HIGH-1). An explicitly overridden redis is honored
+  // as-is for tests.
   const rateLimiter =
     overrides?.rateLimiter ??
-    (process.env.NODE_ENV === 'test' ? new MemoryRateLimiter() : new RedisRateLimiter(redis));
+    (process.env.NODE_ENV === 'test'
+      ? new MemoryRateLimiter()
+      : new RedisRateLimiter(overrides?.redis ?? getRateLimiterRedisClient()));
 
   const passwordHasher = overrides?.passwordHasher ?? new BcryptPasswordHasher();
   const tokenService = overrides?.tokenService ?? new JoseTokenService();

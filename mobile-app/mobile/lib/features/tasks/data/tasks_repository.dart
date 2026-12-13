@@ -74,8 +74,8 @@ class TasksRepository {
     };
     final response = session == null
         ? await _api.post('tasks', body: body)
-        : await _api.request('POST', 'tasks', body: body,
-            sessionIsCurrent: () => session.isCurrent);
+        : await _api.request('POST', 'tasks',
+            body: body, sessionIsCurrent: () => session.isCurrent);
     session?.requireCurrent();
     if (response is! Map<String, dynamic>) {
       throw const ApiException(

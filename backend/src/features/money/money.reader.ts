@@ -83,6 +83,7 @@ export class PgMoneyReader implements MoneyReader {
       .where('deleted_at', 'is', null)
       // A cycle cannot occur before its stored first billing date.
       .where('next_billing_date', '<=', to as never)
+      .limit(500)
       .execute();
     return rows
       .map((row) => ({

@@ -2,3 +2,13 @@ mobile/build
 mobile/.dart_tool
 mobile/.pub-cache
 **/*.log
+# Signing material must never bake into the APK builder image (E-L4):
+# Dockerfile.apk COPYs mobile/ wholesale.
+mobile/android/key.properties
+mobile/android/app/key.properties
+**/*.keystore
+**/*.jks
+**/google-services.json
+**/.env
+**/.env.*
+!**/.env.example

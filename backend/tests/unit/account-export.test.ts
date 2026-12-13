@@ -270,6 +270,7 @@ describe('Legacy account metadata export (SQL harness, not a live database)', ()
     expect(result.aiSettings).toEqual({
       egressConsentVersion: 1,
       egressConsentAt: '2026-11-12T09:00:00.000Z',
+      ageConfirmedAt: null,
       memoryEnabled: false,
       explicitMemoryEnabled: false,
       learningEnabled: false,

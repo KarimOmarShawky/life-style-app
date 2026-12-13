@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,6 +88,9 @@ class _FakeSettings implements AiSettingsClient {
   Future<AiSettingsSnapshot> withdrawConsent() async => current;
 
   @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async {
     memoryCalls.add(enabled);
     return current = _settings(memory: enabled);
@@ -98,7 +102,8 @@ class _FakeMemories implements AiMemoryClient {
     List<AiMemory> items, {
     this.available = true,
     this.failLoads = 0,
-  }) : createError = null, items = [...items];
+  })  : createError = null,
+        items = [...items];
 
   final List<AiMemory> items;
   final bool available;
@@ -252,7 +257,8 @@ class _MemoryTokens implements TokenStore {
 }
 
 // Test-only store for the guarded creation case below.
-class _GuardedMemoryTokens extends _MemoryTokens implements SessionBoundTokenStore {
+class _GuardedMemoryTokens extends _MemoryTokens
+    implements SessionBoundTokenStore {
   void _check(bool Function() current) {
     if (!current()) throw const StaleCredentialOperation();
   }
@@ -264,20 +270,25 @@ class _GuardedMemoryTokens extends _MemoryTokens implements SessionBoundTokenSto
     _check(current);
     return result;
   }
+
   @override
-  Future<void> writeForSession(SessionTokens value, bool Function() current) async {
+  Future<void> writeForSession(
+      SessionTokens value, bool Function() current) async {
     _check(current);
     await write(value);
     _check(current);
   }
+
   @override
   Future<void> clearForSession(bool Function() current) async {
     _check(current);
     await clear();
     _check(current);
   }
+
   @override
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() current) async {
+  Future<bool> clearIfMatches(
+      SessionTokens expected, bool Function() current) async {
     _check(current);
     if (!identical(await read(), expected)) return false;
     _check(current);
@@ -285,9 +296,10 @@ class _GuardedMemoryTokens extends _MemoryTokens implements SessionBoundTokenSto
     _check(current);
     return true;
   }
+
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-      bool Function() current) async {
+  Future<bool> replaceIfMatches(SessionTokens expected,
+      SessionTokens replacement, bool Function() current) async {
     _check(current);
     if (!identical(await read(), expected)) return false;
     _check(current);
@@ -298,6 +310,32 @@ class _GuardedMemoryTokens extends _MemoryTokens implements SessionBoundTokenSto
 }
 
 void main() {
+  // Chat history lives in secure storage now; mock its channel in-memory.
+  final secureMemory = <String, String>{};
+  setUp(() {
+    secureMemory.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+            (call) async {
+      final args =
+          (call.arguments as Map<Object?, Object?>?) ?? <Object?, Object?>{};
+      final key = args['key'] as String?;
+      switch (call.method) {
+        case 'read':
+          return key == null ? null : secureMemory[key];
+        case 'write':
+          final value = args['value'] as String?;
+          if (key != null && value != null) secureMemory[key] = value;
+          return null;
+        case 'delete':
+          if (key != null) secureMemory.remove(key);
+          return null;
+        default:
+          return null;
+      }
+    });
+  });
   group('AI memory clients', () {
     test('send the documented requests and read the answers', () async {
       final requests = <http.Request>[];
@@ -448,7 +486,11 @@ void main() {
           } else if (request.method == 'POST') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             created.add('${body['kind']}:${body['content']}');
-            data = {'id': 'm1', 'kind': body['kind'], 'content': body['content']};
+            data = {
+              'id': 'm1',
+              'kind': body['kind'],
+              'content': body['content']
+            };
           } else {
             throw StateError('Unexpected request');
           }
@@ -543,7 +585,10 @@ void main() {
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
-              jsonEncode({'success': true, 'data': {'items': <dynamic>[], 'available': true}}),
+              jsonEncode({
+                'success': true,
+                'data': {'items': <dynamic>[], 'available': true}
+              }),
               200,
               headers: {'content-type': 'application/json'},
             );
@@ -551,7 +596,10 @@ void main() {
           if (request.method != 'POST') throw StateError('Unexpected request');
           postCount++;
           return http.Response(
-            jsonEncode({'success': false, 'error': {'code': 'AI_MEMORY_LIMIT', 'message': 'limit'}}),
+            jsonEncode({
+              'success': false,
+              'error': {'code': 'AI_MEMORY_LIMIT', 'message': 'limit'}
+            }),
             409,
             headers: {'content-type': 'application/json'},
           );
@@ -585,11 +633,24 @@ void main() {
         httpClient: MockClient((request) async {
           final Object data;
           if (request.method == 'GET') {
-            data = {'items': [{'id': _note.id, 'kind': _note.kind.name, 'content': _note.content}], 'available': true};
+            data = {
+              'items': [
+                {
+                  'id': _note.id,
+                  'kind': _note.kind.name,
+                  'content': _note.content
+                }
+              ],
+              'available': true
+            };
           } else if (request.method == 'POST') {
             final body = jsonDecode(request.body) as Map<String, dynamic>;
             created.add('${body['kind']}:${body['content']}');
-            data = {'id': 'm2', 'kind': body['kind'], 'content': body['content']};
+            data = {
+              'id': 'm2',
+              'kind': body['kind'],
+              'content': body['content']
+            };
           } else {
             throw StateError('Unexpected request');
           }
@@ -694,20 +755,29 @@ void main() {
         baseUri: Uri.parse('https://api.example.test/api/v1/'),
         tokenStore: _GuardedMemoryTokens(),
         httpClient: MockClient((request) async {
-          if (request.method != 'POST' || !request.url.path.endsWith('/ai/memories')) {
+          if (request.method != 'POST' ||
+              !request.url.path.endsWith('/ai/memories')) {
             throw StateError('Unexpected request');
           }
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           created.add('${body['kind']}:${body['content']}');
           return http.Response(
-            jsonEncode({'success': true, 'data': {'id': 'm1', 'kind': body['kind'], 'content': body['content']}}),
+            jsonEncode({
+              'success': true,
+              'data': {
+                'id': 'm1',
+                'kind': body['kind'],
+                'content': body['content']
+              }
+            }),
             200,
             headers: {'content-type': 'application/json'},
           );
         }),
       );
       addTearDown(api.close);
-      await pumpAssistant(tester, memory: true, memoryClient: ApiAiMemoryClient(api));
+      await pumpAssistant(tester,
+          memory: true, memoryClient: ApiAiMemoryClient(api));
       final action = find.byTooltip(_en.aiSaveToMemoryTooltip);
       expect(action, findsOneWidget);
 

@@ -185,6 +185,7 @@ describe('PgAiSettingsRepository (SQL harness, not a live database)', () => {
       settings: {
         egressConsentVersion: 1,
         egressConsentAt: '2026-11-12T09:00:00.000Z',
+        ageConfirmedAt: null,
         memoryEnabled: false,
         explicitMemoryEnabled: false,
         learningEnabled: true,
@@ -209,12 +210,45 @@ describe('PgAiSettingsRepository (SQL harness, not a live database)', () => {
       'memory_enabled = COALESCE($4::boolean, ai_user_settings.memory_enabled)'
     );
     // Not sent: consent flag false, every other field NULL (= keep).
-    expect(params).toEqual(['user-1', false, null, null, null, null, null, 'app_locale']);
+    expect(params).toEqual([
+      'user-1',
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'app_locale',
+      false,
+      false
+    ]);
 
     await repo.update('user-1', { egressConsentVersion: null });
-    expect(query.mock.calls[1]![1]).toEqual(['user-1', true, null, null, null, null, null, null]);
+    expect(query.mock.calls[1]![1]).toEqual([
+      'user-1',
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]);
     await repo.update('user-1', { egressConsentVersion: 1, memoryEnabled: false });
-    expect(query.mock.calls[2]![1]).toEqual(['user-1', true, 1, false, null, null, null, null]);
+    expect(query.mock.calls[2]![1]).toEqual([
+      'user-1',
+      true,
+      1,
+      false,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]);
   });
 
   it('reports a missing or inactive account as settings: null', async () => {
@@ -275,7 +309,14 @@ function buildTestApp(settings: AiSettingsService, ai: AiService) {
   app.use(
     '/api/v1/ai',
     successEnvelopeMiddleware,
-    createAiRouter({ service: ai, authenticate, rateLimiter, minuteLimit: 1, dailyLimit: 1 })
+    createAiRouter({
+      service: ai,
+      authenticate,
+      rateLimiter,
+      minuteLimit: 1,
+      dailyLimit: 1,
+      egressGuard: async () => undefined
+    })
   );
   app.use(globalErrorHandler);
   return app;

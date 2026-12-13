@@ -186,12 +186,23 @@ export class PgAuthRepository implements AuthRepository {
   ): Promise<boolean> {
     const executor = this.getExecutor(client);
 
-    // Atomic update step per Section 8.2.4:
-    // UPDATE refresh_tokens SET rotated_at = now() WHERE id = $id AND rotated_at IS NULL AND revoked_at IS NULL
+    // Atomic update step per Section 8.2.4. The session/user/expiry checks
+    // the service made before this transaction are re-checked inside the
+    // same statement (refresh TOCTOU): a session revoked, an account
+    // disabled, or the token expiring between the read and the rotation
+    // must not mint a fresh token for a dead session.
     const updateRes = await executor.query(
-      `UPDATE refresh_tokens 
-       SET rotated_at = now() 
-       WHERE id = $1 AND rotated_at IS NULL AND revoked_at IS NULL`,
+      `UPDATE refresh_tokens rt
+       SET rotated_at = now()
+       WHERE rt.id = $1 AND rt.rotated_at IS NULL AND rt.revoked_at IS NULL
+         AND rt.expires_at > now()
+         AND EXISTS (
+           SELECT 1 FROM auth_sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.id = rt.session_id AND s.user_id = rt.user_id
+             AND s.revoked_at IS NULL AND s.absolute_expires_at > now()
+             AND u.status <> 'disabled'
+         )`,
       [oldTokenId]
     );
 
@@ -216,9 +227,10 @@ export class PgAuthRepository implements AuthRepository {
       oldTokenId
     ]);
 
-    await executor.query(`UPDATE auth_sessions SET last_used_at = now() WHERE id = $1`, [
-      newToken.sessionId
-    ]);
+    await executor.query(
+      `UPDATE auth_sessions SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL`,
+      [newToken.sessionId]
+    );
 
     return true;
   }
@@ -300,5 +312,55 @@ export class PgAuthRepository implements AuthRepository {
     }
 
     await executor.query(query, values);
+  }
+
+  public async replaceEmailVerificationToken(
+    userId: string,
+    tokenHash: Buffer,
+    expiresAt: Date
+  ): Promise<void> {
+    // One live token per account: issuing a new one invalidates the old.
+    await this.pool.query(
+      `INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET
+         token_hash = EXCLUDED.token_hash,
+         expires_at = EXCLUDED.expires_at,
+         created_at = now()`,
+      [userId, tokenHash, expiresAt]
+    );
+  }
+
+  public async consumeEmailVerificationToken(tokenHash: Buffer): Promise<string | null> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Single-use: the row is deleted in the same transaction that marks
+      // the account verified, so a token can never be replayed.
+      const consumed = await client.query<{ user_id: string }>(
+        `DELETE FROM email_verification_tokens
+         WHERE token_hash = $1 AND expires_at > now()
+         RETURNING user_id`,
+        [tokenHash]
+      );
+      const userId = consumed.rows[0]?.user_id;
+      if (!userId) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      await client.query(
+        `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()),
+           updated_at = now()
+         WHERE id = $1`,
+        [userId]
+      );
+      await client.query('COMMIT');
+      return userId;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 }

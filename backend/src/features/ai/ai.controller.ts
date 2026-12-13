@@ -11,9 +11,14 @@ import type { Request, Response, NextFunction } from 'express';
 import { AppError } from '../../core/errors/app-error.js';
 import type { AuthenticatedUserContext } from '../../core/security/session-validator.js';
 import { AiService, mapAiProviderError, validateAiChatBody } from './ai.service.js';
+import type { AiStreamGuard } from './ai.routes.js';
+import { SseStream } from './sse.js';
 
 export class AiController {
-  constructor(private readonly aiService: AiService) {}
+  constructor(
+    private readonly aiService: AiService,
+    private readonly streamGuard?: AiStreamGuard
+  ) {}
 
   public chat = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -28,6 +33,7 @@ export class AiController {
 
   public chatStream = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const abort = new AbortController();
+    const sse = new SseStream(req, res, this.streamGuard);
     try {
       const user = this.requireUser(req);
       const input = validateAiChatBody(req.body);
@@ -35,36 +41,31 @@ export class AiController {
       // Abort the upstream provider call as soon as the client goes away.
       req.on('close', () => abort.abort());
 
-      res.status(200);
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-      res.flushHeaders();
-
+      sse.start();
       for await (const chunk of this.aiService.chatStream(input, {
         signal: abort.signal,
         userLocale: user.locale
       })) {
-        if (abort.signal.aborted) break;
-        res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+        // Session revoked / consent withdrawn mid-stream: stop sending.
+        if (!(await sse.stillAllowed(abort.signal))) {
+          abort.abort();
+          break;
+        }
+        await sse.writeJson({ text: chunk });
       }
       if (!abort.signal.aborted) {
-        res.write('data: [DONE]\n\n');
+        await sse.writeDone();
       }
-      res.end();
+      sse.end();
     } catch (err) {
       if (abort.signal.aborted) {
-        // Client disconnected mid-stream; the response is already gone.
-        if (!res.writableEnded) res.end();
+        sse.end();
         return;
       }
       if (res.headersSent) {
-        // The stream already started, so the JSON error envelope can no
-        // longer be used. Terminate with an error event the client maps to
-        // its generic failure state; no provider details are included.
         mapAiProviderError(err); // logs the failure kind only, never content
-        res.write(`data: ${JSON.stringify({ error: 'stream_failed' })}\n\n`);
-        res.end();
+        await sse.writeJson({ error: 'stream_failed' });
+        sse.end();
         return;
       }
       next(err instanceof AppError ? err : mapAiProviderError(err));

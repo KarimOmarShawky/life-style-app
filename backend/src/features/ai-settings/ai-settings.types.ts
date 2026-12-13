@@ -28,6 +28,9 @@ export interface AiSettings {
   egressConsentVersion: number | null;
   /** ISO time of that agreement, or null. */
   egressConsentAt: string | null;
+  /** ISO time the account confirmed it is 18 or older, or null. Server-side
+   * record of the Gemini-terms age gate (was client-only, D-05). */
+  ageConfirmedAt: string | null;
   memoryEnabled: boolean;
   explicitMemoryEnabled: boolean;
   learningEnabled: boolean;
@@ -39,6 +42,7 @@ export interface AiSettings {
 export const DEFAULT_AI_SETTINGS: Readonly<AiSettings> = Object.freeze({
   egressConsentVersion: null,
   egressConsentAt: null,
+  ageConfirmedAt: null,
   memoryEnabled: false,
   explicitMemoryEnabled: false,
   learningEnabled: false,
@@ -50,6 +54,8 @@ export const DEFAULT_AI_SETTINGS: Readonly<AiSettings> = Object.freeze({
 export interface AiSettingsPatch {
   /** A number grants the current version; null withdraws the consent. */
   egressConsentVersion?: number | null | undefined;
+  /** true records the 18+ confirmation now; false withdraws it. */
+  ageConfirmed?: boolean | undefined;
   memoryEnabled?: boolean | undefined;
   explicitMemoryEnabled?: boolean | undefined;
   learningEnabled?: boolean | undefined;

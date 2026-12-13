@@ -44,7 +44,7 @@ describe('Unified Reminders Integration Tests', () => {
     const res = await request(app)
       .post('/api/v1/tasks')
       .set('Authorization', `Bearer ${accessToken}`)
-      .send({ title, dueDate: '2026-12-01', dueTime: '09:00' });
+      .send({ title, dueDate: '2027-12-01', dueTime: '09:00' });
     expect(res.status).toBe(201);
     return res.body.data.task;
   }
@@ -69,8 +69,8 @@ describe('Unified Reminders Integration Tests', () => {
       .set('Authorization', `Bearer ${accessToken}`)
       .send({
         title: 'Planning review',
-        startAt: '2026-12-01T10:00:00.000Z',
-        endAt: '2026-12-01T11:00:00.000Z',
+        startAt: '2027-12-01T10:00:00.000Z',
+        endAt: '2027-12-01T11:00:00.000Z',
         allDay: false,
         timezone: 'UTC'
       });
@@ -88,7 +88,7 @@ describe('Unified Reminders Integration Tests', () => {
         currency: 'USD',
         billingUnit: 'month',
         billingInterval: 1,
-        anchorDate: '2026-12-01'
+        anchorDate: '2027-12-01'
       });
     expect(res.status).toBe(201);
     return res.body.data.subscription;
@@ -102,7 +102,7 @@ describe('Unified Reminders Integration Tests', () => {
       const createRes = await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z', channel: 'in_app' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z', channel: 'in_app' });
       expect(createRes.status).toBe(201);
       expect(createRes.body.data.reminder).toMatchObject({
         entityType: 'task',
@@ -112,7 +112,7 @@ describe('Unified Reminders Integration Tests', () => {
         source: 'user'
       });
       // Dispatcher invariant: a pending reminder always has a next_attempt_at.
-      expect(createRes.body.data.reminder.nextAttemptAt).toBe('2026-11-30T09:00:00.000Z');
+      expect(createRes.body.data.reminder.nextAttemptAt).toBe('2027-11-30T09:00:00.000Z');
 
       const listRes = await request(app)
         .get(`/api/v1/tasks/${task.id}/reminders`)
@@ -139,7 +139,7 @@ describe('Unified Reminders Integration Tests', () => {
       const habitReminder = await request(app)
         .post(`/api/v1/habits/${habit.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T08:00:00.000Z', channel: 'email' });
+        .send({ remindAt: '2027-11-30T08:00:00.000Z', channel: 'email' });
       expect(habitReminder.status).toBe(201);
       expect(habitReminder.body.data.reminder.entityType).toBe('habit');
 
@@ -162,11 +162,11 @@ describe('Unified Reminders Integration Tests', () => {
       await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z' });
       await request(app)
         .post(`/api/v1/habits/${habit.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T08:00:00.000Z' });
+        .send({ remindAt: '2027-11-30T08:00:00.000Z' });
 
       const allRes = await request(app)
         .get('/api/v1/reminders')
@@ -181,7 +181,7 @@ describe('Unified Reminders Integration Tests', () => {
       expect(taskOnly.body.data.reminders[0].entityType).toBe('task');
 
       const windowed = await request(app)
-        .get('/api/v1/reminders?from=2026-11-30T08:30:00.000Z')
+        .get('/api/v1/reminders?from=2027-11-30T08:30:00.000Z')
         .set('Authorization', `Bearer ${tokens.accessToken}`);
       expect(windowed.body.data.reminders).toHaveLength(1);
       expect(windowed.body.data.reminders[0].entityType).toBe('task');
@@ -199,7 +199,7 @@ describe('Unified Reminders Integration Tests', () => {
         .send({
           entityType: 'task',
           entityId: task.id,
-          remindAt: '2026-12-01T09:00:00.000Z',
+          remindAt: '2027-12-01T09:00:00.000Z',
           channel: 'push'
         });
       expect(created.status).toBe(201);
@@ -215,11 +215,11 @@ describe('Unified Reminders Integration Tests', () => {
       const patched = await request(app)
         .patch(`/api/v1/reminders/${created.body.data.id}`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ channel: 'in_app', remindAt: '2026-12-01T09:15:00.000Z' });
+        .send({ channel: 'in_app', remindAt: '2027-12-01T09:15:00.000Z' });
       expect(patched.status).toBe(200);
       expect(patched.body.data.channel).toBe('in_app');
-      expect(patched.body.data.remindAt).toBe('2026-12-01T09:15:00.000Z');
-      expect(patched.body.data.nextAttemptAt).toBe('2026-12-01T09:15:00.000Z');
+      expect(patched.body.data.remindAt).toBe('2027-12-01T09:15:00.000Z');
+      expect(patched.body.data.nextAttemptAt).toBe('2027-12-01T09:15:00.000Z');
 
       const deleted = await request(app)
         .delete(`/api/v1/reminders/${created.body.data.id}`)
@@ -243,8 +243,8 @@ describe('Unified Reminders Integration Tests', () => {
         .send({ entityType: 'event', entityId: event.id, offsetMinutes: 60 });
       expect(created.status).toBe(201);
       expect(created.body.data.offsetMinutes).toBe(60);
-      expect(created.body.data.remindAt).toBe('2026-12-01T09:00:00.000Z');
-      expect(created.body.data.nextAttemptAt).toBe('2026-12-01T09:00:00.000Z');
+      expect(created.body.data.remindAt).toBe('2027-12-01T09:00:00.000Z');
+      expect(created.body.data.nextAttemptAt).toBe('2027-12-01T09:00:00.000Z');
     });
 
     it('rejects invalid schedule modes, channels, foreign parents and old times', async () => {
@@ -264,7 +264,7 @@ describe('Unified Reminders Integration Tests', () => {
         .send({
           entityType: 'task',
           entityId: task.id,
-          remindAt: '2026-12-01T09:00:00.000Z',
+          remindAt: '2027-12-01T09:00:00.000Z',
           channel: 'email'
         });
       expect(badChannel.status).toBe(400);
@@ -275,7 +275,7 @@ describe('Unified Reminders Integration Tests', () => {
         .send({
           entityType: 'task',
           entityId: task.id,
-          remindAt: '2026-12-01T09:00:00.000Z'
+          remindAt: '2027-12-01T09:00:00.000Z'
         });
       expect(foreign.status).toBe(400);
 
@@ -295,7 +295,7 @@ describe('Unified Reminders Integration Tests', () => {
       const event = await createEvent(auth.tokens.accessToken);
       const inserted = await pool.query<{ id: string }>(
         `INSERT INTO reminders (user_id, event_id, source, remind_at, next_attempt_at, channel, status)
-         VALUES ($1, $2, 'system', '2026-12-01T09:00:00.000Z', '2026-12-01T09:00:00.000Z', 'push', 'pending')
+         VALUES ($1, $2, 'system', '2027-12-01T09:00:00.000Z', '2027-12-01T09:00:00.000Z', 'push', 'pending')
          RETURNING id`,
         [auth.user.id, event.id]
       );
@@ -326,7 +326,7 @@ describe('Unified Reminders Integration Tests', () => {
       const res = await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${bob.tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z' });
       expect(res.status).toBe(404);
     });
 
@@ -338,7 +338,7 @@ describe('Unified Reminders Integration Tests', () => {
       const created = await request(app)
         .post(`/api/v1/tasks/${taskA.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z' });
       expect(created.status).toBe(201);
 
       const wrongParent = await request(app)
@@ -360,13 +360,13 @@ describe('Unified Reminders Integration Tests', () => {
       const first = await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z', dedupeKey: 'billing-1' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z', dedupeKey: 'billing-1' });
       expect(first.status).toBe(201);
 
       const duplicate = await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T10:00:00.000Z', dedupeKey: 'billing-1' });
+        .send({ remindAt: '2027-11-30T10:00:00.000Z', dedupeKey: 'billing-1' });
       expect(duplicate.status).toBe(409);
     });
 
@@ -377,7 +377,7 @@ describe('Unified Reminders Integration Tests', () => {
       const created = await request(app)
         .post(`/api/v1/tasks/${task.id}/reminders`)
         .set('Authorization', `Bearer ${tokens.accessToken}`)
-        .send({ remindAt: '2026-11-30T09:00:00.000Z' });
+        .send({ remindAt: '2027-11-30T09:00:00.000Z' });
       expect(created.status).toBe(201);
 
       const delTask = await request(app)

@@ -4,6 +4,7 @@
  * Implements Section 14.5: Projects Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
 import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
 
@@ -57,9 +58,10 @@ export const updateProjectSchema = z
       .nullable(),
     goalId: z.guid({ message: 'goalId must be a valid UUID' }).optional().nullable(),
     dueDate: calendarDaySchemaFor('dueDate').optional().nullable(),
-    version: z.number().int().min(1).optional()
+    version: z.number().int().min(1).max(2147483647).optional()
   })
-  .strict();
+  .strict()
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 
@@ -71,7 +73,7 @@ export const listProjectsQuerySchema = z
       .transform((val) => parseInt(val, 10))
       .pipe(z.number().min(1).max(100))
       .default(25),
-    cursor: z.string().optional()
+    cursor: z.string().max(512).optional()
   })
   .strict();
 

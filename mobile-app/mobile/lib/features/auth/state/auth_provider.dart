@@ -12,6 +12,8 @@ import 'package:lifestyle_mobile/features/money/data/subscription_reminders.dart
 import 'package:lifestyle_mobile/data/notification_scheduler.dart';
 import 'package:lifestyle_mobile/data/notification_service.dart';
 import 'package:lifestyle_mobile/features/calendar/data/calendar_reminder_notifications.dart';
+import 'package:lifestyle_mobile/features/ai/data/chat_history_store.dart';
+import 'package:file_picker/file_picker.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(
@@ -310,11 +312,18 @@ class AuthController extends AsyncNotifier<AppUser?> {
               unawaited(NotificationService.setCurrentOwner(null));
             } catch (_) {/* Owner tag also expires by generation. */}
           }
-          // Also clear account-specific focus data. The AI assistant keeps no
-          // per-account key on the device (server proxy); only its failure
-          // circuit breaker is reset for the next session.
+          // Also clear account-specific focus data and the on-device AI
+          // chat history (secure storage); only the AI failure circuit
+          // breaker is reset for the next session.
           try {
-            if (account != null) await SecureDetoxStore(account).clear();
+            if (account != null) {
+              await SecureDetoxStore(account).clear();
+              await ChatHistoryStore().clear(account);
+              // Picked-audio copies in the picker cache (audit C-16).
+              try {
+                await FilePicker.clearTemporaryFiles();
+              } catch (_) {}
+            }
           } finally {
             try {
               await cleanup;

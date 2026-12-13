@@ -1,11 +1,11 @@
 import 'weekly_review_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'focus_shield_models.dart';
 import 'focus_shield_provider.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 class FocusShieldScreen extends ConsumerStatefulWidget {
   const FocusShieldScreen({super.key});
@@ -14,7 +14,7 @@ class FocusShieldScreen extends ConsumerStatefulWidget {
 }
 
 class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SensitiveWindowMixin {
   final _drafts = <String, TextEditingController>{};
   final _messages = <String, FocusInboxMessage>{};
   final _failed = <String>{};
@@ -125,7 +125,12 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
   Future<void> _copyAndOpen(FocusInboxMessage message) {
     final text = _drafts[message.key]?.text ?? '';
     return _run(() async {
-      await Clipboard.setData(ClipboardData(text: text));
+      // Copy before opening the app: Android 10+ blocks clipboard writes
+      // from backgrounded apps. Sensitive-flagged + 60s auto-clear bounds
+      // the copy if the bypass grant then fails; empty drafts never
+      // clobber the user's clipboard.
+      await SensitiveWindow.copySensitive(text,
+          clearAfter: const Duration(seconds: 60));
       await ref
           .read(focusShieldProvider.notifier)
           .grantTemporaryBypass(message.packageName);

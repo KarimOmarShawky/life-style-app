@@ -59,9 +59,14 @@ class _Repository extends AuthRepository {
   @override
   Future<AppUser?> restoreSession() async => null;
   @override
-  Future<void> logout() async { logoutCalled = true; await store.clear(); }
+  Future<void> logout() async {
+    logoutCalled = true;
+    await store.clear();
+  }
+
   @override
-  Future<AppUser> login({required String email, required String password}) async {
+  Future<AppUser> login(
+      {required String email, required String password}) async {
     loginCalled = true;
     await store.write(_token('B'));
     return _user('B');
@@ -69,15 +74,21 @@ class _Repository extends AuthRepository {
 }
 
 void main() {
-  testWidgets('signed-out cold profile link opens after sign-in', (tester) async {
+  testWidgets('signed-out cold profile link opens after sign-in',
+      (tester) async {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
-    const secureChannel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    const secureChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
     final secureCalls = <String>[];
-    const shieldChannel = MethodChannel('com.example.lifestyle_mobile/focus_shield');
-    const reminderChannel = MethodChannel('com.example.lifestyle_mobile/native_voice');
-    const shieldEventsChannel = MethodChannel('com.example.lifestyle_mobile/focus_shield/events');
+    const shieldChannel =
+        MethodChannel('com.example.lifestyle_mobile/focus_shield');
+    const reminderChannel =
+        MethodChannel('com.example.lifestyle_mobile/native_voice');
+    const shieldEventsChannel =
+        MethodChannel('com.example.lifestyle_mobile/focus_shield/events');
     final platformCalls = <String>[];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(shieldChannel, (call) async {
       platformCalls.add('shield:${call.method}');
       return <String, dynamic>{'schemaVersion': 1};
@@ -104,20 +115,30 @@ void main() {
     final requests = <http.Request>[];
     final transport = MockClient((request) async {
       requests.add(request);
-      if (request.method != 'GET' || request.url.path != '/api/v1/analytics' ||
+      if (request.method != 'GET' ||
+          request.url.path != '/api/v1/analytics' ||
           request.headers['authorization'] != 'Bearer synthetic-access-A') {
         throw StateError('Unexpected synthetic request');
       }
-      return http.Response(jsonEncode({
-        'success': true,
-        'data': {'analytics': {
-          'rangeDays': 7, 'from': '2026-11-01', 'to': '2026-11-07',
-          'tasks': {'completedInRange': 987, 'createdInRange': 988},
-          'habits': <String, Object>{}, 'focus': <String, Object>{},
-          'goals': <String, Object>{}, 'subscriptions': <String, Object>{},
-          'series': <Object>[],
-        }},
-      }), 200, headers: {'content-type': 'application/json'});
+      return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'analytics': {
+                'rangeDays': 7,
+                'from': '2026-11-01',
+                'to': '2026-11-07',
+                'tasks': {'completedInRange': 987, 'createdInRange': 988},
+                'habits': <String, Object>{},
+                'focus': <String, Object>{},
+                'goals': <String, Object>{},
+                'subscriptions': <String, Object>{},
+                'series': <Object>[],
+              }
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'});
     });
     final api = ApiClient(
       baseUri: Uri.parse('https://api.example.test/api/v1/'),
@@ -132,7 +153,11 @@ void main() {
       detoxProvider.overrideWith((ref) => DetoxController(null)),
       retiredDataCleanupProvider.overrideWithValue(() async {}),
     ]);
-    addTearDown(() { container.dispose(); api.close(); transport.close(); });
+    addTearDown(() {
+      container.dispose();
+      api.close();
+      transport.close();
+    });
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: const LifeStyleApp(initialLocation: 'lifestyle:///profile'),
@@ -141,8 +166,9 @@ void main() {
     expect(find.byType(AuthScreen), findsOneWidget);
     // Synthetic login through the real auth notifier. The original root route
     // was the profile deep link, and no prior account content exists here.
-    await container.read(authProvider.notifier).signIn(
-      email: 'B@example.test', password: 'synthetic-password');
+    await container
+        .read(authProvider.notifier)
+        .signIn(email: 'B@example.test', password: 'synthetic-password');
     await tester.pumpAndSettle();
     expect(container.read(authProvider).asData?.value?.id, 'B');
     expect(find.byType(ProfileScreen), findsOneWidget,

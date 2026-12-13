@@ -4,8 +4,29 @@
  * Implements Section 14.14–14.15 & AC-CAL-01: Calendar Events & Reminders Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
 import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
+import { timezoneSchema } from '../../core/security/profile-validation.js';
+
+/** Per-event reminder cap (audit B-02: 20,000 reminders were accepted). */
+export const MAX_REMINDERS_PER_EVENT = 10;
+
+const MAX_EVENT_DURATION_MS = 366 * 24 * 60 * 60 * 1000;
+
+function boundedInstant(field: string) {
+  return z
+    .string({ error: `${field} is required` })
+    .datetime({ message: `${field} must be a valid ISO 8601 datetime` })
+    .refine(
+      (value) => {
+        const year = new Date(value).getUTCFullYear();
+        const currentYear = new Date().getUTCFullYear();
+        return year >= currentYear - 10 && year <= currentYear + 10;
+      },
+      { message: `${field} must be within 10 years of today` }
+    );
+}
 
 export const createReminderSchema = z
   .object({
@@ -28,21 +49,25 @@ export const createEventSchema = z
       .nullable()
       .optional(),
     location: z.string().max(300, 'Location cannot exceed 300 characters').nullable().optional(),
-    startAt: z.string({ error: 'startAt is required' }).datetime({
-      message: 'startAt must be a valid ISO 8601 datetime'
-    }),
-    endAt: z.string({ error: 'endAt is required' }).datetime({
-      message: 'endAt must be a valid ISO 8601 datetime'
-    }),
+    startAt: boundedInstant('startAt'),
+    endAt: boundedInstant('endAt'),
     allDay: z.boolean().optional().default(false),
-    timezone: z.string({ error: 'timezone is required' }).trim().min(1).max(64),
-    reminders: z.array(createReminderSchema).optional()
+    timezone: timezoneSchema,
+    reminders: z
+      .array(createReminderSchema)
+      .max(MAX_REMINDERS_PER_EVENT, `At most ${MAX_REMINDERS_PER_EVENT} reminders per event`)
+      .optional()
   })
   .strict()
   .refine((data) => new Date(data.endAt) >= new Date(data.startAt), {
     message: 'endAt must be greater than or equal to startAt',
     path: ['endAt']
-  });
+  })
+  .refine(
+    (data) =>
+      new Date(data.endAt).getTime() - new Date(data.startAt).getTime() <= MAX_EVENT_DURATION_MS,
+    { message: 'Event duration must not exceed 366 days', path: ['endAt'] }
+  );
 
 export const updateEventSchema = z
   .object({
@@ -64,8 +89,8 @@ export const updateEventSchema = z
       .optional(),
     endAt: z.string().datetime({ message: 'endAt must be a valid ISO 8601 datetime' }).optional(),
     allDay: z.boolean().optional(),
-    timezone: z.string().trim().min(1).max(64).optional(),
-    version: z.number().int().positive().optional()
+    timezone: timezoneSchema.optional(),
+    version: z.number().int().positive().max(2147483647).optional()
   })
   .strict()
   .refine(
@@ -79,12 +104,14 @@ export const updateEventSchema = z
       message: 'endAt must be greater than or equal to startAt',
       path: ['endAt']
     }
-  );
+  )
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export const listEventsQuerySchema = z
   .object({
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(200),
     includeDeleted: z
       .enum(['true', 'false'])
       .transform((v) => v === 'true')

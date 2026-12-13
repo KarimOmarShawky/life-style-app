@@ -6,7 +6,8 @@ import {
   MemoryRateLimiter,
   RedisRateLimiter,
   createRateLimitMiddleware,
-  defaultFallbackLimit
+  defaultFallbackLimit,
+  hashRateLimitKey
 } from '../../src/core/middleware/rate-limiter.js';
 import { globalErrorHandler } from '../../src/core/middleware/error-handler.js';
 import { logger } from '../../src/core/logger/logger.js';
@@ -80,7 +81,7 @@ describe('Rate limiter boundaries and outage policy', () => {
     expect(evalScript).toHaveBeenCalledWith(
       expect.stringContaining("redis.call('EXPIRE'"),
       1,
-      'ratelimit:key',
+      `ratelimit:${hashRateLimitKey('key')}`,
       60
     );
   });

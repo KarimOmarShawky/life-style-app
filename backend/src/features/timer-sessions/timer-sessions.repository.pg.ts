@@ -6,6 +6,7 @@
 
 import { sql, type Kysely } from 'kysely';
 import { AppError } from '../../core/errors/app-error.js';
+import { signCursor, verifyCursor } from '../../core/pagination/cursor-signing.js';
 import type { DatabaseSchema } from '../../infrastructure/database/postgres/kysely.js';
 import type {
   TimerSessionsRepository,
@@ -27,14 +28,15 @@ function decodeTimerCursor(cursor: string): { id: string; startedAt: string } {
       }
     ]);
   };
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cursor)) return invalid();
+  const payload = verifyCursor(cursor);
+  if (payload === null || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return invalid();
   let decoded: string;
   try {
-    decoded = Buffer.from(cursor, 'base64').toString('utf8');
+    decoded = Buffer.from(payload, 'base64').toString('utf8');
   } catch {
     return invalid();
   }
-  if (Buffer.from(decoded, 'utf8').toString('base64') !== cursor) return invalid();
+  if (Buffer.from(decoded, 'utf8').toString('base64') !== payload) return invalid();
   try {
     const payload: unknown = JSON.parse(decoded);
     if (
@@ -183,7 +185,7 @@ export class PgTimerSessionsRepository implements TimerSessionsRepository {
         id: lastItem.id,
         startedAt: (lastItem.started_at as Date).toISOString()
       };
-      nextCursor = Buffer.from(JSON.stringify(payload)).toString('base64');
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
     }
 
     return {

@@ -4,10 +4,11 @@
  * Implements Section 14.9 & AC-GOAL-01: Goals & Milestones Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
 import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
 
-const decimalRegex = /^\d+(\.\d{1,4})?$/;
+const decimalRegex = /^\d{1,14}(\.\d{1,4})?$/;
 
 export const createGoalSchema = z
   .object({
@@ -44,6 +45,7 @@ export const createGoalSchema = z
     startDate: calendarDaySchemaFor('startDate').nullable().optional(),
     targetDate: calendarDaySchemaFor('targetDate').nullable().optional()
   })
+  .strict()
   .refine(
     (data) => {
       if (data.progressType === 'numeric') {
@@ -114,8 +116,9 @@ export const updateGoalSchema = z
     unit: z.string().trim().max(30, 'Unit cannot exceed 30 characters').nullable().optional(),
     startDate: calendarDaySchemaFor('startDate').nullable().optional(),
     targetDate: calendarDaySchemaFor('targetDate').nullable().optional(),
-    version: z.number().int().positive().optional()
+    version: z.number().int().positive().max(2147483647).optional()
   })
+  .strict()
   .refine(
     (data) => {
       if (data.startDate && data.targetDate) {
@@ -127,9 +130,10 @@ export const updateGoalSchema = z
       message: 'targetDate must be greater than or equal to startDate',
       path: ['targetDate']
     }
-  );
+  )
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
-export const listGoalsQuerySchema = z.object({
+export const listGoalsQuerySchema = z.strictObject({
   status: z.enum(['active', 'paused', 'achieved', 'abandoned']).optional(),
   progressType: z.enum(['milestones', 'numeric']).optional(),
   includeDeleted: z
@@ -138,21 +142,21 @@ export const listGoalsQuerySchema = z.object({
     .optional()
 });
 
-export const goalIdParamSchema = z.object({
+export const goalIdParamSchema = z.strictObject({
   id: z.guid('Invalid goal ID format')
 });
 
-export const createMilestoneSchema = z.object({
+export const createMilestoneSchema = z.strictObject({
   title: z
     .string({ error: 'Title is required' })
     .trim()
     .min(1, 'Title must be at least 1 character long')
     .max(200, 'Title cannot exceed 200 characters'),
   dueDate: calendarDaySchemaFor('dueDate').nullable().optional(),
-  sortOrder: z.number().int().optional()
+  sortOrder: z.number().int().min(-1000000).max(1000000).optional()
 });
 
-export const updateMilestoneSchema = z.object({
+export const updateMilestoneSchema = z.strictObject({
   title: z
     .string()
     .trim()
@@ -161,11 +165,13 @@ export const updateMilestoneSchema = z.object({
     .optional(),
   dueDate: calendarDaySchemaFor('dueDate').nullable().optional(),
   completed: z.boolean().optional(),
-  sortOrder: z.number().int().optional(),
-  version: z.number().int().positive().optional()
+  sortOrder: z.number().int().min(-1000000).max(1000000).optional(),
+  version: z.number().int().positive().max(2147483647).optional()
 });
 
-export const goalMilestoneParamSchema = z.object({
-  id: z.guid('Invalid goal ID format'),
-  milestoneId: z.guid('Invalid milestone ID format')
-});
+export const goalMilestoneParamSchema = z
+  .strictObject({
+    id: z.guid('Invalid goal ID format'),
+    milestoneId: z.guid('Invalid milestone ID format')
+  })
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });

@@ -6,7 +6,7 @@
 
 import { z } from 'zod';
 
-export const searchQuerySchema = z.object({
+export const searchQuerySchema = z.strictObject({
   q: z.string().trim().min(1, 'q must not be empty').max(120, 'q must be at most 120 characters'),
   limit: z.coerce.number().int().min(1).max(50).default(10)
 });

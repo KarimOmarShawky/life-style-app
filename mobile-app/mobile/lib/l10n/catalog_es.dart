@@ -573,6 +573,10 @@ const Map<String, String> esCatalog = {
   'shieldEnableBody':
       'Durante la concentración, Livora puede regresarte de tus aplicaciones seleccionadas y guardar notificaciones de mensajería compatibles (nunca SMS) en una bandeja temporal — nunca enviadas a la IA, borradas al terminar la sesión. Los permisos son opcionales y revocables en cualquier momento.',
   'shieldEnable': 'Activar',
+  'shieldBlockTitle': 'Estás en tiempo de concentración',
+  'shieldBlockBody':
+      'Esta aplicación está bloqueada hasta que termine tu sesión de concentración. Las notificaciones de las aplicaciones bloqueadas están silenciadas. Para terminar la sesión, abre Livora y cancélala desde dentro.',
+  'shieldBlockBack': 'Volver a concentrarte',
   'shieldSelectedAppsTitle': 'Aplicaciones seleccionadas',
   'shieldSelectedAppsEmpty':
       'Aún no hay aplicaciones seleccionadas. Elígelas una vez en la pestaña Concentración; la misma lista se comparte aquí.',
@@ -918,9 +922,14 @@ const Map<String, String> esCatalog = {
   'aiAgeDeclined':
       'Las funciones de IA están disponibles a partir de los 18 años. El resto de la app funciona como siempre.',
   'sessionChanged': 'Tu sesión cambió.',
-  'sessionChangedRetry': 'Tu sesión cambió. Inténtalo de nuevo después de iniciar sesión.',
-  'invalidProfileResponse': 'El servidor devolvió una respuesta de perfil no válida.',
-  'invalidExportResponse': 'El servidor devolvió una respuesta de exportación no válida.',
-  'invalidAuthResponse': 'El servidor devolvió una respuesta de autenticación no válida.',
-  'couldNotConnect': 'No se pudo conectar con Livora. Revisa tu conexión e inténtalo de nuevo.',
+  'sessionChangedRetry':
+      'Tu sesión cambió. Inténtalo de nuevo después de iniciar sesión.',
+  'invalidProfileResponse':
+      'El servidor devolvió una respuesta de perfil no válida.',
+  'invalidExportResponse':
+      'El servidor devolvió una respuesta de exportación no válida.',
+  'invalidAuthResponse':
+      'El servidor devolvió una respuesta de autenticación no válida.',
+  'couldNotConnect':
+      'No se pudo conectar con Livora. Revisa tu conexión e inténtalo de nuevo.',
 };

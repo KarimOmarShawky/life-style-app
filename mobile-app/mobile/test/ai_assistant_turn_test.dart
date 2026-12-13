@@ -387,8 +387,10 @@ void main() {
         'GET /api/v1/ai/settings',
         'PATCH /api/v1/ai/settings',
       ]);
+      // Granting consent also records the 18+ confirmation (D-05).
       expect(jsonDecode(requests.last.body), {
         'egressConsentVersion': aiEgressConsentVersion,
+        'ageConfirmed': true,
       });
     });
 

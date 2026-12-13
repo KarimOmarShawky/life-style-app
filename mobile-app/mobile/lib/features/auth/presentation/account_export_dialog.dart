@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 /// Displaying an export never writes to the system clipboard. Copy requires an
 /// explicit acknowledgement and action; clipboard history cannot be revoked here.
@@ -13,7 +13,8 @@ class AccountExportDialog extends StatefulWidget {
   State<AccountExportDialog> createState() => _AccountExportDialogState();
 }
 
-class _AccountExportDialogState extends State<AccountExportDialog> {
+class _AccountExportDialogState extends State<AccountExportDialog>
+    with SensitiveWindowMixin {
   bool _acknowledged = false;
   bool _copying = false;
   bool _copied = false;
@@ -27,7 +28,7 @@ class _AccountExportDialogState extends State<AccountExportDialog> {
       _copied = false;
     });
     try {
-      await Clipboard.setData(ClipboardData(text: widget.jsonText));
+      await SensitiveWindow.copySensitive(widget.jsonText);
       if (mounted) setState(() => _copied = true);
     } catch (_) {
       // A platform error can contain private values. Show only a safe failure.

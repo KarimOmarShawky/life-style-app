@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 /// Ephemeral proof only: no provider, token store, logging or persistence.
 /// State owns the controller until the route's exit animation is disposed.
@@ -10,7 +11,8 @@ class CurrentPasswordDialog extends StatefulWidget {
   State<CurrentPasswordDialog> createState() => _CurrentPasswordDialogState();
 }
 
-class _CurrentPasswordDialogState extends State<CurrentPasswordDialog> {
+class _CurrentPasswordDialogState extends State<CurrentPasswordDialog>
+    with SensitiveWindowMixin {
   final _password = TextEditingController();
 
   @override

@@ -15,6 +15,7 @@
  *    Redis outage a full authentication outage.
  */
 
+import { createHash } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { Redis } from 'ioredis';
 import { AppError } from '../errors/app-error.js';
@@ -33,19 +34,41 @@ export interface RateLimiter {
   consume(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult>;
 }
 
+/**
+ * Limiter keys are hashed before they reach any store: callers embed
+ * emails/IPs in keys, and an uncapped 90k-char email previously became a
+ * 90k-char Redis key (and plaintext PII in the keyspace). A fixed-size
+ * SHA-256 digest bounds key size and keeps identifiers out of Redis.
+ */
+export function hashRateLimitKey(key: string): string {
+  return createHash('sha256').update(key, 'utf8').digest('hex');
+}
+
+/** Hard deadline for one limiter decision, independent of client config. */
+export const RATE_LIMIT_DEADLINE_MS = 300;
+
 export class RedisRateLimiter implements RateLimiter {
-  constructor(private readonly redis: Redis) {}
+  constructor(
+    private readonly redis: Redis,
+    private readonly deadlineMs: number = RATE_LIMIT_DEADLINE_MS
+  ) {}
 
   public async consume(
     key: string,
     limit: number,
     windowSeconds: number
   ): Promise<RateLimitResult> {
-    const redisKey = `ratelimit:${key}`;
+    const redisKey = `ratelimit:${hashRateLimitKey(key)}`;
+    let timer: NodeJS.Timeout | undefined;
     try {
       // One atomic operation: concurrent first hits cannot extend the fixed window,
       // and a failed second network round-trip cannot leave an immortal counter.
-      const result: unknown = await this.redis.eval(
+      // Deadline race (audit HIGH-1): even if the client is misconfigured
+      // or Redis hangs silently, the degraded policy runs within
+      // deadlineMs instead of stalling the request. The dedicated
+      // fail-fast client (redis-client.ts) is the first line; this is
+      // the guarantee that does not depend on client options.
+      const evalPromise = this.redis.eval(
         `local count = redis.call('INCR', KEYS[1])
          local ttl = redis.call('TTL', KEYS[1])
          if ttl < 0 then
@@ -57,6 +80,13 @@ export class RedisRateLimiter implements RateLimiter {
         redisKey,
         windowSeconds
       );
+      evalPromise.catch(() => undefined);
+      const result: unknown = await Promise.race([
+        evalPromise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Rate limiter deadline')), this.deadlineMs);
+        })
+      ]);
       if (!Array.isArray(result) || result.length !== 2) {
         throw new Error('Invalid rate limit response');
       }
@@ -84,6 +114,8 @@ export class RedisRateLimiter implements RateLimiter {
         unavailable: true,
         resetSeconds: windowSeconds
       };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 }
@@ -92,6 +124,7 @@ export class RedisRateLimiter implements RateLimiter {
 export class MemoryRateLimiter implements RateLimiter {
   private readonly store = new Map<string, { count: number; expiresAt: number }>();
   private readonly maxKeys: number;
+  private lastSweepAt = 0;
 
   constructor(options: { maxKeys?: number } = {}) {
     this.maxKeys = options.maxKeys ?? 10_000;
@@ -106,15 +139,25 @@ export class MemoryRateLimiter implements RateLimiter {
     windowSeconds: number
   ): Promise<RateLimitResult> {
     const now = Date.now();
-    this.evictExpired(now);
+    // Amortized expiry sweep: scanning the whole map on every consume is
+    // O(n) per request (125us at 10k keys and growing). Expired entries
+    // are harmless between sweeps: the per-key expiry check below treats
+    // them as absent, and the size bound evicts oldest-first when full.
+    if (now - this.lastSweepAt >= 1000) {
+      this.lastSweepAt = now;
+      this.evictExpired(now);
+    }
+    key = hashRateLimitKey(key);
     const entry = this.store.get(key);
 
     if (!entry || now >= entry.expiresAt) {
       const expiresAt = now + windowSeconds * 1000;
       // Bound the map: key space is attacker-controlled (IP / email / account).
+      // Never evict an unexpired counter to make room: eviction resets the
+      // victim's quota, so flooding keys would refund an attacker's own
+      // degraded-mode budget (D-07). Fail closed for new keys instead.
       if (!entry && this.store.size >= this.maxKeys) {
-        const oldest = this.store.keys().next();
-        if (!oldest.done) this.store.delete(oldest.value);
+        return { allowed: false, remaining: 0, resetSeconds: windowSeconds };
       }
       this.store.set(key, { count: 1, expiresAt });
       return {

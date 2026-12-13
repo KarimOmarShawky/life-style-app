@@ -25,7 +25,7 @@ export interface TaskReaderItem {
 }
 
 export interface TaskReader {
-  listForDate(userId: string, date: string): Promise<TaskReaderItem[]>;
+  listForDate(userId: string, date: string, limit?: number): Promise<TaskReaderItem[]>;
   search(userId: string, q: string, limit: number): Promise<TaskReaderItem[]>;
   countByStatusSince(
     userId: string,
@@ -65,8 +65,12 @@ function toTaskItem(row: Record<string, unknown>): TaskReaderItem {
 export class PgTaskReader implements TaskReader {
   constructor(private readonly db: Kysely<DatabaseSchema>) {}
 
-  public async listForDate(userId: string, date: string): Promise<TaskReaderItem[]> {
-    const rows = await this.db
+  public async listForDate(
+    userId: string,
+    date: string,
+    limit?: number
+  ): Promise<TaskReaderItem[]> {
+    let query = this.db
       .selectFrom('tasks')
       .select([...SELECT_TASK])
       .where('user_id', '=', userId)
@@ -76,7 +80,8 @@ export class PgTaskReader implements TaskReader {
       )
       .orderBy('priority', 'desc')
       .orderBy('due_time', 'asc')
-      .execute();
+      .limit(Math.min(limit ?? 500, 500));
+    const rows = await query.execute();
     return rows.map((row) => toTaskItem(row as unknown as Record<string, unknown>));
   }
 

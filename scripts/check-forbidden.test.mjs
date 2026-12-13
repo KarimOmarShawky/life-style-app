@@ -63,6 +63,13 @@ test('current audio-only consumer is permitted, without new picker consumers', (
   assert.ok(inspectLocalPickerSource('mobile-app/mobile/lib/data/uploader.dart', `${audioImport}\n${audioCall}`).length);
 });
 
+test('sign-out picker-cache clear is approved, picking from auth is not', () => {
+  const auth = 'mobile-app/mobile/lib/features/auth/state/auth_provider.dart';
+  assert.deepEqual(inspectLocalPickerSource(auth, read(auth)), []);
+  assert.ok(inspectLocalPickerSource(auth, `${audioImport}\n${audioCall}`).length);
+  assert.ok(inspectLocalPickerSource(auth, `${audioImport}\nawait FilePicker.clearTemporaryFiles();\n${audioCall}`).length);
+});
+
 test('federated picker imports and aliased imports are not blanket-approved', () => {
   for (const statement of ["import 'package:android_file_picker/android_file_picker.dart';",
     "import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';",
@@ -91,7 +98,7 @@ test('current picker and playback path remain local (source contract, not device
   assert.ok(picker.includes(audioCall) && picker.includes('_songPath = path'));
   assert.ok(!/http\.|ApiClient|Multipart|upload|base64|readAsBytes/.test(picker));
   const prefs = source.split('Future<void> _savePrefs() async {')[1].split('Future<void> _selectAmbient')[0];
-  assert.ok(prefs.includes('prefs.setString(_prefSongPath, path)'));
+  assert.ok(prefs.includes('prefs.setString(_accountKey(_prefSongPath), path)'));
   assert.ok(!/ApiClient|http\.|upload|repository/.test(prefs));
   const player = read('mobile-app/mobile/lib/features/timer/data/session_audio_player.dart');
   assert.ok(player.includes('_player.setSourceDeviceFile(path)'));

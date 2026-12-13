@@ -17,6 +17,11 @@ export class AnalyticsController {
       if (!req.user) {
         throw AppError.unauthenticated('Authentication required', 'UNAUTHENTICATED');
       }
+      // Duplicate ?days= params arrive as an array: reject instead of
+      // silently defaulting (audit B-11 parameter pollution).
+      if (req.query.days !== undefined && typeof req.query.days !== 'string') {
+        throw AppError.validation([{ field: 'days', message: 'days must be a single value' }]);
+      }
       const raw = typeof req.query.days === 'string' ? req.query.days : '7';
       const days = Number(raw);
       if (!ANALYTICS_RANGES.includes(days as (typeof ANALYTICS_RANGES)[number])) {

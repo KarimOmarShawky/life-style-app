@@ -16,6 +16,9 @@ import 'managed_stream_forwarder.dart';
 
 part 'managed_api_event_stream.dart';
 
+/// Cap for ordinary JSON API responses (audit C-17).
+const maxJsonResponseBytes = 8 * 1024 * 1024;
+
 // Debug-only observation of the actual shared-flight wait. No credentials or
 // request data are exposed, and this does not add a public API symbol.
 void _notifyRefreshFlightWaitForTest() {
@@ -748,7 +751,27 @@ class ApiClient {
     try {
       final streamed =
           await _httpClient.send(request).timeout(const Duration(seconds: 30));
-      final response = await http.Response.fromStream(streamed);
+      // Bounded read (audit C-17): a compromised/MITM server must not OOM
+      // the client with an unbounded JSON body. Archive download has its
+      // own larger cap in archive_verifier.
+      final bodyBytes = BytesBuilder(copy: false);
+      await for (final chunk in streamed.stream) {
+        bodyBytes.add(chunk);
+        if (bodyBytes.length > maxJsonResponseBytes) {
+          throw const ApiException(
+            statusCode: 502,
+            code: 'RESPONSE_TOO_LARGE',
+            message: 'The API returned an unexpectedly large response.',
+          );
+        }
+      }
+      final response = http.Response.bytes(
+        bodyBytes.takeBytes(),
+        streamed.statusCode,
+        headers: streamed.headers,
+        request: streamed.request,
+        reasonPhrase: streamed.reasonPhrase,
+      );
       if (response.statusCode >= 300 && response.statusCode < 400) {
         throw const ApiException(
           statusCode: 502,

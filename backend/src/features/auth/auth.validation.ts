@@ -32,6 +32,24 @@ export const passwordSchema = z
     message: 'Password is too common; please select a stronger password'
   });
 
+// Every email field is capped at the RFC 5321 maximum (254). Uncapped login /
+// forgot / reset emails became 90 KB rate-limit keys and Redis entries (B-05).
+export const emailSchema = z
+  .string()
+  .max(254, { message: 'Email must not exceed 254 characters' })
+  .email({ message: 'A valid email address is required' })
+  .transform((val) => val.trim().toLowerCase());
+
+// A login / current-password candidate can never legitimately exceed the
+// 72-byte cap enforced when the password was set; longer candidates are
+// rejected instead of letting bcrypt compare only the first 72 bytes.
+export const candidatePasswordSchema = z
+  .string()
+  .min(1, { message: 'Password is required' })
+  .refine((val) => Buffer.byteLength(val, 'utf8') <= 72, {
+    message: 'Password must not exceed 72 bytes'
+  });
+
 export const deviceSchema = z
   .object({
     platform: z.enum(['ios', 'android', 'unknown']),
@@ -47,11 +65,7 @@ export const deviceSchema = z
 
 export const registerSchema = z
   .object({
-    email: z
-      .string()
-      .email({ message: 'A valid email address is required' })
-      .max(254, { message: 'Email must not exceed 254 characters' })
-      .transform((val) => val.trim().toLowerCase()),
+    email: emailSchema,
     password: passwordSchema,
     displayName: z
       .string()
@@ -73,11 +87,8 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z
   .object({
-    email: z
-      .string()
-      .email({ message: 'A valid email address is required' })
-      .transform((val) => val.trim().toLowerCase()),
-    password: z.string().min(1, { message: 'Password is required' }),
+    email: emailSchema,
+    password: candidatePasswordSchema,
     device: deviceSchema.optional()
   })
   .strict();
@@ -96,7 +107,7 @@ export type RefreshInput = z.infer<typeof refreshSchema>;
 
 export const logoutSchema = z
   .object({
-    refreshToken: z.string().optional()
+    refreshToken: z.string().max(512).optional()
   })
   .strict();
 
@@ -104,10 +115,7 @@ export type LogoutInput = z.infer<typeof logoutSchema>;
 
 export const forgotPasswordSchema = z
   .object({
-    email: z
-      .string()
-      .email({ message: 'A valid email address is required' })
-      .transform((val) => val.trim().toLowerCase())
+    email: emailSchema
   })
   .strict();
 
@@ -115,10 +123,7 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z
   .object({
-    email: z
-      .string()
-      .email({ message: 'A valid email address is required' })
-      .transform((val) => val.trim().toLowerCase()),
+    email: emailSchema,
     code: z.string().regex(/^\d{6}$/, { message: 'Reset code must be exactly 6 digits' }),
     newPassword: passwordSchema
   })
@@ -132,7 +137,7 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, { message: 'Current password is required' }),
+    currentPassword: candidatePasswordSchema,
     newPassword: passwordSchema
   })
   .strict()
@@ -142,3 +147,16 @@ export const changePasswordSchema = z
   });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+// Email verification confirm: the token is 32 random bytes, base64url (43
+// chars, same shape as a refresh token). Anything else is rejected before
+// any lookup, and the error is the same for unknown/expired tokens.
+export const emailVerificationConfirmSchema = z
+  .object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, {
+      message: 'Verification token is invalid or expired'
+    })
+  })
+  .strict();
+
+export type EmailVerificationConfirmInput = z.infer<typeof emailVerificationConfirmSchema>;

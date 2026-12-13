@@ -13,7 +13,8 @@ import {
   logoutSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
-  changePasswordSchema
+  changePasswordSchema,
+  emailVerificationConfirmSchema
 } from './auth.validation.js';
 import { AppError } from '../../core/errors/app-error.js';
 
@@ -111,6 +112,36 @@ export class AuthController {
     try {
       const input = resetPasswordSchema.parse(req.body);
       await this.authService.resetPassword(input, extractMeta(req));
+      res.status(200).json({});
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public requestEmailVerification = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw AppError.unauthenticated('Authentication required', 'UNAUTHENTICATED');
+      }
+      await this.authService.requestEmailVerification(req.user.id);
+      res.status(202).json({});
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public confirmEmailVerification = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const input = emailVerificationConfirmSchema.parse(req.body);
+      await this.authService.confirmEmailVerification(input.token, extractMeta(req));
       res.status(200).json({});
     } catch (err) {
       next(err);

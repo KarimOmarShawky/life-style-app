@@ -415,9 +415,11 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
 
   Future<ShieldState> _stopNative({String reason = 'manual'}) async {
     try {
-      return ShieldState.fromJson(await ref
-          .read(focusShieldPlatformProvider)
-          .invoke('stopShield', {'reason': reason}));
+      return ShieldState.fromJson(
+          await ref.read(focusShieldPlatformProvider).invoke('stopShield', {
+        'reason': reason,
+        'sessionId': state.asData?.value.shield.sessionId ?? '',
+      }));
     } catch (_) {
       if (_startedWithShield || (state.asData?.value.shield.active ?? false)) {
         rethrow;
@@ -429,7 +431,9 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
   Future<void> endShieldNow() async {
     // Do not queue the safety exit behind disk I/O or a pending award.
     final native =
-        await ref.read(focusShieldPlatformProvider).invoke('stopShield');
+        await ref.read(focusShieldPlatformProvider).invoke('stopShield', {
+      'sessionId': state.asData?.value.shield.sessionId ?? '',
+    });
     _shieldEndedEarly = true;
     await _mutate(() => _save(state.requireValue
         .copyWith(shield: ShieldState.fromJson(native), inbox: const {})));

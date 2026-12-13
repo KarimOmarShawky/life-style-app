@@ -18,7 +18,8 @@ export interface NotesRepository {
   createNote(
     userId: string,
     input: CreateNoteInput,
-    links?: CreateNoteLinkInput[] | undefined
+    links?: CreateNoteLinkInput[] | undefined,
+    maxActiveNotes?: number | undefined
   ): Promise<{ note: NoteEntity; links: NoteLinkEntity[] }>;
 
   findNoteById(userId: string, noteId: string): Promise<NoteEntity | null>;

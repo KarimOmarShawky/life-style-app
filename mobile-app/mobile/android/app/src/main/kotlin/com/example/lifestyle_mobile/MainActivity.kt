@@ -13,12 +13,16 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var accountArchiveBridge: AccountArchiveBridge? = null
     private var focusShieldBridge: FocusShieldBridge? = null
+    private var windowSecurityBridge: WindowSecurityBridge? = null
     private val CHANNEL = "com.example.lifestyle_mobile/native_voice"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RetiredWalletCleanup.run(this)
         clearLegacyQuickVoiceNotification()
+        // Tapjacking: drop touches that arrive through an obscuring window
+        // (audit C-10). Sensitive surfaces add FLAG_SECURE on top.
+        window.decorView.filterTouchesWhenObscured = true
     }
 
     /**
@@ -41,6 +45,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         focusShieldBridge = FocusShieldBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         accountArchiveBridge = AccountArchiveBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        windowSecurityBridge = WindowSecurityBridge(this, flutterEngine.dartExecutor.binaryMessenger)
 
         // Shared native bridge: retired-wallet cleanup, subscription reminders
         // and opening https pages in the browser. The channel keeps its legacy name (pinned by the
@@ -135,6 +140,8 @@ class MainActivity : FlutterActivity() {
         accountArchiveBridge = null
         focusShieldBridge?.close()
         focusShieldBridge = null
+        windowSecurityBridge?.close()
+        windowSecurityBridge = null
         super.onDestroy()
     }
 

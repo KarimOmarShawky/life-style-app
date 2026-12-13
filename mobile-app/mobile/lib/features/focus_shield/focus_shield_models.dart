@@ -35,6 +35,29 @@ Set<String> seedBlockedPackages(
 bool shieldSessionSurvivesReboot(int endTimestampMs, int nowMs) =>
     endTimestampMs > nowMs;
 
+/// Remaining shield time under the native clock policy (audit C-01), mirrored
+/// here for tests/display: within one boot only the monotonic
+/// elapsedRealtime anchor counts, so wall-clock shifts neither end nor
+/// extend the session. After a reboot (elapsedRealtime reset) the persisted
+/// wall-clock end decides, capped at the original [durationMs] so a clock
+/// set backwards cannot extend it. Returns 0 when expired.
+int shieldRemainingMs({
+  required bool sameBoot,
+  required int elapsedNowMs,
+  required int elapsedEndMs,
+  required int wallNowMs,
+  required int wallEndMs,
+  required int durationMs,
+}) {
+  if (sameBoot) {
+    final remaining = elapsedEndMs - elapsedNowMs;
+    return remaining > 0 ? remaining : 0;
+  }
+  var remaining = wallEndMs - wallNowMs;
+  if (durationMs > 0 && remaining > durationMs) remaining = durationMs;
+  return remaining > 0 ? remaining : 0;
+}
+
 int calculateBrainClarityScore(int attempts) =>
     math.max(0, 100 - 10 * math.max(0, attempts));
 

@@ -63,9 +63,14 @@ class _Repository extends AuthRepository {
   @override
   Future<AppUser?> restoreSession() async => _user('A');
   @override
-  Future<void> logout() async { logoutCalled = true; await store.clear(); }
+  Future<void> logout() async {
+    logoutCalled = true;
+    await store.clear();
+  }
+
   @override
-  Future<AppUser> login({required String email, required String password}) async {
+  Future<AppUser> login(
+      {required String email, required String password}) async {
     loginCalled = true;
     await store.write(_token('B'));
     return _user('B');
@@ -73,15 +78,21 @@ class _Repository extends AuthRepository {
 }
 
 void main() {
-  testWidgets('sign-out discards account-owned navigation before another login', (tester) async {
+  testWidgets('sign-out discards account-owned navigation before another login',
+      (tester) async {
     SharedPreferences.setMockInitialValues({'app_locale': 'en'});
-    const secureChannel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    const secureChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
     final secureCalls = <String>[];
-    const shieldChannel = MethodChannel('com.example.lifestyle_mobile/focus_shield');
-    const reminderChannel = MethodChannel('com.example.lifestyle_mobile/native_voice');
-    const shieldEventsChannel = MethodChannel('com.example.lifestyle_mobile/focus_shield/events');
+    const shieldChannel =
+        MethodChannel('com.example.lifestyle_mobile/focus_shield');
+    const reminderChannel =
+        MethodChannel('com.example.lifestyle_mobile/native_voice');
+    const shieldEventsChannel =
+        MethodChannel('com.example.lifestyle_mobile/focus_shield/events');
     final platformCalls = <String>[];
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(shieldChannel, (call) async {
       platformCalls.add('shield:${call.method}');
       return <String, dynamic>{'schemaVersion': 1};
@@ -108,20 +119,30 @@ void main() {
     final requests = <http.Request>[];
     final transport = MockClient((request) async {
       requests.add(request);
-      if (request.method != 'GET' || request.url.path != '/api/v1/analytics' ||
+      if (request.method != 'GET' ||
+          request.url.path != '/api/v1/analytics' ||
           request.headers['authorization'] != 'Bearer synthetic-access-A') {
         throw StateError('Unexpected synthetic request');
       }
-      return http.Response(jsonEncode({
-        'success': true,
-        'data': {'analytics': {
-          'rangeDays': 7, 'from': '2026-11-01', 'to': '2026-11-07',
-          'tasks': {'completedInRange': 987, 'createdInRange': 988},
-          'habits': <String, Object>{}, 'focus': <String, Object>{},
-          'goals': <String, Object>{}, 'subscriptions': <String, Object>{},
-          'series': <Object>[],
-        }},
-      }), 200, headers: {'content-type': 'application/json'});
+      return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'analytics': {
+                'rangeDays': 7,
+                'from': '2026-11-01',
+                'to': '2026-11-07',
+                'tasks': {'completedInRange': 987, 'createdInRange': 988},
+                'habits': <String, Object>{},
+                'focus': <String, Object>{},
+                'goals': <String, Object>{},
+                'subscriptions': <String, Object>{},
+                'series': <Object>[],
+              }
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'});
     });
     final api = ApiClient(
       baseUri: Uri.parse('https://api.example.test/api/v1/'),
@@ -136,7 +157,11 @@ void main() {
       detoxProvider.overrideWith((ref) => DetoxController(null)),
       retiredDataCleanupProvider.overrideWithValue(() async {}),
     ]);
-    addTearDown(() { container.dispose(); api.close(); transport.close(); });
+    addTearDown(() {
+      container.dispose();
+      api.close();
+      transport.close();
+    });
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: const LifeStyleApp(),
@@ -147,7 +172,8 @@ void main() {
 
     // Test seam: push the real MoreScreen programmatically instead of reaching
     // it through HomeShell. Then use its real tile to push AnalyticsScreen.
-    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    final navigator =
+        tester.state<NavigatorState>(find.byType(Navigator).first);
     navigator.push(MaterialPageRoute<void>(builder: (_) => const MoreScreen()));
     await tester.pumpAndSettle();
     const labels = AppLocalizations(Locale('en'));
@@ -158,7 +184,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AnalyticsScreen), findsOneWidget);
     expect(requests, hasLength(1));
-    expect(find.text('987'), findsOneWidget, reason: 'synthetic A metric loaded');
+    expect(find.text('987'), findsOneWidget,
+        reason: 'synthetic A metric loaded');
 
     // Simulates a named route arriving while analytics is open. This is not
     // evidence that a platform deep link can actually deliver this route.
@@ -167,9 +194,10 @@ void main() {
     expect(find.byType(ProfileScreen), findsOneWidget);
     final logout = find.widgetWithText(OutlinedButton, labels.signOut);
     await tester.scrollUntilVisible(
-      logout, 400,
+      logout,
+      400,
       scrollable: find.descendant(
-        of: find.byType(ProfileScreen), matching: find.byType(Scrollable)),
+          of: find.byType(ProfileScreen), matching: find.byType(Scrollable)),
     );
     await tester.pumpAndSettle();
     await tester.tap(logout);
@@ -183,9 +211,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     });
     await tester.pump();
-    debugPrint('DIAGNOSTIC secureCalls=$secureCalls platformCalls=$platformCalls');
+    debugPrint(
+        'DIAGNOSTIC secureCalls=$secureCalls platformCalls=$platformCalls');
 
-    final fields = find.descendant(of: find.byType(AuthScreen), matching: find.byType(TextFormField));
+    final fields = find.descendant(
+        of: find.byType(AuthScreen), matching: find.byType(TextFormField));
     expect(fields, findsNWidgets(2));
     await tester.enterText(fields.at(0), 'B@example.test');
     await tester.enterText(fields.at(1), 'synthetic-password');
@@ -199,13 +229,15 @@ void main() {
       if (container.read(authProvider).asData?.value?.id == 'B') break;
     }
     final auth = container.read(authProvider);
-    debugPrint('DIAGNOSTIC signalBefore=$signalBefore signalAfter=${container.read(authTransitionSignalProvider)} secureCallsAfter=$secureCalls platformCallsAfter=$platformCalls logoutCalled=${repo.logoutCalled} loginCalled=${repo.loginCalled} isLoading=${auth.isLoading} hasError=${auth.hasError} account=${auth.asData?.value?.id}');
+    debugPrint(
+        'DIAGNOSTIC signalBefore=$signalBefore signalAfter=${container.read(authTransitionSignalProvider)} secureCallsAfter=$secureCalls platformCallsAfter=$platformCalls logoutCalled=${repo.logoutCalled} loginCalled=${repo.loginCalled} isLoading=${auth.isLoading} hasError=${auth.hasError} account=${auth.asData?.value?.id}');
     expect(container.read(authProvider).asData?.value?.id, 'B');
     expect(store.value?.accessToken, 'synthetic-access-B');
 
     // The old navigator and all its routes must be gone, not merely hidden.
     expect(navigator.mounted, isFalse);
-    final currentNavigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    final currentNavigator =
+        tester.state<NavigatorState>(find.byType(Navigator).first);
     expect(currentNavigator.canPop(), isFalse);
     expect(find.byType(AnalyticsScreen, skipOffstage: false), findsNothing);
     expect(find.text('987', skipOffstage: false), findsNothing);

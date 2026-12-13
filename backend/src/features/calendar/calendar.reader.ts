@@ -19,7 +19,12 @@ export interface EventReaderItem {
 }
 
 export interface CalendarReader {
-  listForDate(userId: string, date: string, timezone: string): Promise<EventReaderItem[]>;
+  listForDate(
+    userId: string,
+    date: string,
+    timezone: string,
+    limit?: number
+  ): Promise<EventReaderItem[]>;
   search(userId: string, q: string, limit: number): Promise<EventReaderItem[]>;
 }
 
@@ -42,10 +47,11 @@ export class PgCalendarReader implements CalendarReader {
   public async listForDate(
     userId: string,
     date: string,
-    timezone: string
+    timezone: string,
+    limit?: number
   ): Promise<EventReaderItem[]> {
     // Events overlap the [date 00:00, date+1 00:00) window in the user's zone.
-    const rows = await this.db
+    let query = this.db
       .selectFrom('events')
       .select([...EVENT_FIELDS])
       .where('user_id', '=', userId)
@@ -53,7 +59,8 @@ export class PgCalendarReader implements CalendarReader {
       .where(sql<boolean>`(end_at AT TIME ZONE ${timezone})::date >= ${date}::date`)
       .where(sql<boolean>`(start_at AT TIME ZONE ${timezone})::date <= ${date}::date`)
       .orderBy('start_at', 'asc')
-      .execute();
+      .limit(Math.min(limit ?? 500, 500));
+    const rows = await query.execute();
     return rows.map((row) => toEventItem(row as unknown as Record<string, unknown>));
   }
 

@@ -69,7 +69,8 @@ export const OPTIONAL_USER_OWNED_TABLES: ReadonlySet<string> = new Set([
   'notification_preferences',
   'ai_content_reports',
   'ai_user_settings',
-  'ai_memory_items'
+  'ai_memory_items',
+  'email_verification_tokens'
 ]);
 
 export const USER_OWNED_TABLES_IN_DELETE_ORDER = [
@@ -86,6 +87,8 @@ export const USER_OWNED_TABLES_IN_DELETE_ORDER = [
   'ai_user_settings',
   // Explicit AI memory (AI-3). Leaf table; also ON DELETE CASCADE.
   'ai_memory_items',
+  // Email verification tokens: credential material, erased with the account.
+  'email_verification_tokens',
   'ingest_tokens',
   'push_devices',
   'reminders',
@@ -205,6 +208,11 @@ export class PgUsersRepository implements UsersRepository {
     sessionId: string,
     input: RegisterPushDeviceInput
   ): Promise<void> {
+    // Ownership (Z5): a push token already registered to another account is
+    // never silently reassigned. Reassignment is allowed only when the
+    // previous owner's session is gone/revoked (signed out on this device);
+    // otherwise the conflict is surfaced so notifications cannot be
+    // hijacked by registering someone else's token.
     const query = `
       INSERT INTO push_devices (
         user_id, session_id, platform, push_token, app_version, last_seen_at, disabled_at
@@ -216,14 +224,27 @@ export class PgUsersRepository implements UsersRepository {
         app_version = EXCLUDED.app_version,
         last_seen_at = now(),
         disabled_at = NULL
+      WHERE push_devices.user_id = EXCLUDED.user_id
+         OR NOT EXISTS (
+           SELECT 1 FROM auth_sessions s
+           WHERE s.id = push_devices.session_id AND s.revoked_at IS NULL
+         )
     `;
-    await this.pool.query(query, [
+    const res = await this.pool.query(query, [
       userId,
       sessionId,
       input.platform,
       input.pushToken,
       input.appVersion ?? null
     ]);
+    if ((res.rowCount ?? 0) === 0) {
+      throw new AppError({
+        httpStatus: 409,
+        code: 'PUSH_DEVICE_CONFLICT',
+        safeMessage:
+          'This device is registered for notifications under another account. Sign out there first.'
+      });
+    }
   }
 
   public async deletePushDevice(userId: string, deviceId: string): Promise<boolean> {

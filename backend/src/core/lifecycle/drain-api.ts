@@ -3,6 +3,8 @@ import type { Server } from 'node:http';
 interface ResetDrain {
   stopResetRequests(): void;
   waitForResetRequests(): Promise<void>;
+  /** In-flight verification-mail dispatches, when the service tracks them. */
+  waitForEmailDispatches?: () => Promise<void>;
 }
 
 /** Keep dependencies alive until EVERY HTTP listener and accepted reset job drains. */
@@ -21,5 +23,5 @@ export async function drainApiWork(servers: readonly Server[], reset: ResetDrain
         })
     )
   );
-  await reset.waitForResetRequests();
+  await Promise.all([reset.waitForResetRequests(), reset.waitForEmailDispatches?.()]);
 }

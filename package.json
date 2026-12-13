@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "check:forbidden": "node scripts/check-forbidden.mjs",
     "backend:dev": "npm --prefix backend run dev",
     "backend:build": "npm --prefix backend run build",

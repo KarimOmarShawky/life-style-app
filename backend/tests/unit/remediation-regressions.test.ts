@@ -254,7 +254,8 @@ describe('B-28 session TTL configuration', () => {
     const repo = {
       createUser: vi.fn(async () => ({ id: 'user', created_at: new Date(now) })),
       createSession: vi.fn(async () => ({ id: 'session' })),
-      createRefreshToken: vi.fn()
+      createRefreshToken: vi.fn(),
+      enforceSessionCap: vi.fn(async () => {})
     };
     const client = { query: vi.fn(), release: vi.fn() };
     const service = new AuthService(

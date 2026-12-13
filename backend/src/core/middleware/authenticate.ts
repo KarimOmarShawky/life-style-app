@@ -16,6 +16,7 @@ import type { TokenService } from '../security/token-service.js';
 import type { SessionValidator, AuthenticatedUserContext } from '../security/session-validator.js';
 import { AppError } from '../errors/app-error.js';
 import { requestContextStore } from '../logger/logger.js';
+import { getEnv } from '../../config/env.js';
 
 declare global {
   namespace Express {
@@ -35,6 +36,24 @@ const PENDING_DELETION_EXEMPT_ENDPOINTS = [
   { method: 'POST', path: '/api/v1/users/me/export' },
   { method: 'POST', path: '/api/v1/users/me/export/archive' }
 ];
+
+// Endpoints an unverified account may still use while the
+// REQUIRE_EMAIL_VERIFICATION gate is on: ending the session and asking
+// for the verification mail. Everything else is blocked, so a session
+// issued before the gate was enabled cannot keep using the API.
+const EMAIL_VERIFICATION_EXEMPT_ENDPOINTS = [
+  { method: 'POST', path: '/api/v1/auth/logout' },
+  { method: 'POST', path: '/api/v1/auth/logout-all' },
+  { method: 'POST', path: '/api/v1/auth/email-verification/request' }
+];
+
+function requestPath(req: Request): string {
+  return req.baseUrl
+    ? `${req.baseUrl}${req.path}`
+    : req.originalUrl
+      ? req.originalUrl.split('?')[0]!
+      : req.path;
+}
 
 // Requests already authenticated by this middleware in this process.
 // app.ts authenticates idempotency-scoped POSTs before replay (R3-M1) and
@@ -88,11 +107,7 @@ export function createAuthenticateMiddleware(
       }
 
       if (user.status === 'pending_deletion') {
-        const fullPath = req.baseUrl
-          ? `${req.baseUrl}${req.path}`
-          : req.originalUrl
-            ? req.originalUrl.split('?')[0]!
-            : req.path;
+        const fullPath = requestPath(req);
 
         const isExempt = PENDING_DELETION_EXEMPT_ENDPOINTS.some(
           (endpoint) => endpoint.method === req.method && fullPath === endpoint.path
@@ -104,6 +119,25 @@ export function createAuthenticateMiddleware(
               'Account is scheduled for deletion; cancel deletion to resume normal activity',
               'ACCOUNT_PENDING_DELETION'
             )
+          );
+        }
+      }
+
+      // 5b. Email-verification gate: login/refresh already refuse
+      // unverified accounts, but a still-valid access token from before
+      // the gate was enabled must not bypass it.
+      if (getEnv().REQUIRE_EMAIL_VERIFICATION && user.emailVerified !== true) {
+        const fullPath = requestPath(req);
+        const isExempt = EMAIL_VERIFICATION_EXEMPT_ENDPOINTS.some(
+          (endpoint) => endpoint.method === req.method && fullPath === endpoint.path
+        );
+        if (!isExempt) {
+          return next(
+            new AppError({
+              httpStatus: 403,
+              code: 'EMAIL_NOT_VERIFIED',
+              safeMessage: 'Please verify your email address before continuing.'
+            })
           );
         }
       }

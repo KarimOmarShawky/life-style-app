@@ -37,6 +37,9 @@ import type {
 import { AppError } from '../../core/errors/app-error.js';
 import { PasswordResetProcessor, type ResetRequestMeta } from './password-reset.processor.js';
 
+/** Active-session cap per account (G5): a new login/register revokes the oldest beyond this. */
+export const MAX_ACTIVE_SESSIONS = 10;
+
 export interface RequestMeta {
   ip?: string | undefined;
   userAgent?: string | undefined;
@@ -45,6 +48,8 @@ export interface RequestMeta {
 
 export class AuthService {
   private readonly resetRequests: ResetRequestDispatcher;
+  /** In-flight verification-mail dispatches (register/resend are async). */
+  private readonly emailDispatches = new Set<Promise<void>>();
   private readonly resetProcessor: PasswordResetProcessor;
   constructor(
     private readonly repo: AuthRepository,
@@ -135,6 +140,8 @@ export class AuthService {
         },
         client
       );
+
+      await this.repo.enforceSessionCap(user.id, MAX_ACTIVE_SESSIONS, client);
 
       await client.query('COMMIT');
 
@@ -252,9 +259,9 @@ export class AuthService {
         userAgent: meta?.userAgent,
         metadata: { verificationRequired: true }
       });
-      await this.issueEmailVerification(user.id, user.email).catch(() => {
-        logger.warn('Email verification could not be issued at registration');
-      });
+      // Async dispatch: the response must not wait on SMTP, and its
+      // timing must not reveal whether mail was actually issued.
+      this.dispatchEmailVerification(user.id, user.email);
       return pending;
     } catch (err: unknown) {
       if (transactionOpen) {
@@ -268,16 +275,12 @@ export class AuthService {
       if ((err as { code?: string }).code === '23505') {
         // Already registered: identical response. Re-issue only for a
         // still-pending account so the address holder can claim it.
-        try {
+        this.dispatchTask(async () => {
           const existing = await this.repo.findUserByEmail(input.email);
           if (existing && !existing.email_verified_at && existing.status !== 'disabled') {
-            await this.issueEmailVerification(existing.id, existing.email).catch(() => {
-              logger.warn('Email verification could not be re-issued at registration');
-            });
+            await this.issueEmailVerification(existing.id, existing.email);
           }
-        } catch {
-          logger.warn('Duplicate registration lookup failed; answering generically');
-        }
+        }, 'Email verification could not be re-issued at registration');
         return pending;
       }
       throw err;
@@ -342,7 +345,10 @@ export class AuthService {
     if (this.passwordHasher.needsRehash?.(user.password_hash)) {
       try {
         const upgraded = await this.passwordHasher.hash(input.password, fairnessKey);
-        await this.repo.updateUserPassword(user.id, upgraded);
+        // Conditional on the hash just verified (G2): if the password
+        // changed concurrently, zero rows update and the newer
+        // password stands — a rehash must never resurrect the old one.
+        await this.repo.updateUserPassword(user.id, upgraded, undefined, user.password_hash);
       } catch {
         logger.warn('Password hash upgrade failed; keeping existing hash');
       }
@@ -392,6 +398,7 @@ export class AuthService {
         client
       );
 
+      await this.repo.enforceSessionCap(user.id, MAX_ACTIVE_SESSIONS, client);
       await this.repo.updateLastLogin(user.id, client);
       await client.query('COMMIT');
       transactionOpen = false;
@@ -445,7 +452,12 @@ export class AuthService {
   public async requestEmailVerification(userId: string): Promise<void> {
     const user = await this.repo.findUserById(userId);
     if (!user) throw AppError.unauthenticated('Authentication required', 'UNAUTHENTICATED');
+    if (user.status === 'disabled') {
+      throw AppError.forbidden('Account has been disabled by an administrator', 'ACCOUNT_DISABLED');
+    }
     if (user.email_verified_at) return;
+    // Authenticated request: SMTP failure surfaces as 503 (and the
+    // previous token is restored) so the user can retry knowingly.
     await this.issueEmailVerification(user.id, user.email);
   }
 
@@ -456,14 +468,38 @@ export class AuthService {
    * account, so the endpoint is not an existence oracle.
    */
   public async resendEmailVerification(email: string): Promise<void> {
-    try {
+    // Async dispatch, lookup included: response timing must not reveal
+    // whether a pending account exists or mail was sent.
+    this.dispatchTask(async () => {
       const user = await this.repo.findUserByEmail(email);
       if (user && !user.email_verified_at && user.status !== 'disabled') {
         await this.issueEmailVerification(user.id, user.email);
       }
-    } catch {
-      logger.warn('Email verification resend could not be issued');
-    }
+    }, 'Email verification resend could not be issued');
+  }
+
+  /** Fire-and-forget verification mail, tracked for shutdown/tests. */
+  private dispatchEmailVerification(userId: string, email: string): void {
+    this.dispatchTask(
+      () => this.issueEmailVerification(userId, email),
+      'Email verification could not be issued'
+    );
+  }
+
+  private dispatchTask(task: () => Promise<void>, failureLog: string): void {
+    const dispatched = task()
+      .catch(() => {
+        logger.warn(failureLog);
+      })
+      .finally(() => {
+        this.emailDispatches.delete(dispatched);
+      });
+    this.emailDispatches.add(dispatched);
+  }
+
+  /** Waits for in-flight verification-mail dispatches (shutdown drain). */
+  public async waitForEmailDispatches(): Promise<void> {
+    await Promise.allSettled([...this.emailDispatches]);
   }
 
   public async confirmEmailVerification(
@@ -520,15 +556,33 @@ export class AuthService {
     }
     const { rawToken, tokenHash } = generateRefreshToken();
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    let previous;
     try {
-      await this.repo.replaceEmailVerificationToken(userId, tokenHash, expiresAt);
+      previous = await this.repo.replaceEmailVerificationToken(userId, tokenHash, expiresAt);
     } catch (err) {
       if ((err as { code?: string }).code === '42P01') {
         throw AppError.serviceUnavailable('Email verification is not available yet');
       }
       throw err;
     }
-    await this.emailSender.sendEmailVerificationEmail(email, rawToken);
+    try {
+      await this.emailSender.sendEmailVerificationEmail(email, rawToken);
+    } catch {
+      // SMTP failure: restore the previous token (the one the user may
+      // already hold) instead of leaving only an undelivered token
+      // live, then surface 503 to callers that await (authenticated
+      // request); async dispatchers just log it.
+      if (this.repo.restoreEmailVerificationToken) {
+        await this.repo
+          .restoreEmailVerificationToken(userId, previous ?? null, tokenHash)
+          .catch(() => {
+            logger.warn('Email verification token could not be restored after SMTP failure');
+          });
+      }
+      throw AppError.serviceUnavailable(
+        'Verification email could not be sent. Please try again later.'
+      );
+    }
   }
 
   public async refresh(refreshToken: string, meta?: RequestMeta): Promise<TokensDto> {
@@ -680,64 +734,70 @@ export class AuthService {
       ]);
     }
 
-    let revokedSessionId: string | null = null;
-    let revokedUserId: string | null = null;
+    // Resolve BOTH credentials independently (G7): when the access
+    // token and refresh token belong to different sessions, both
+    // sessions end. Possession of either credential is proof enough to
+    // revoke its own session; ignoring the second would leave a
+    // session the caller explicitly presented still alive.
+    const targets = new Map<string, string>(); // sessionId -> userId
 
     if (options.accessToken) {
       try {
         const payload = await this.tokenService.verifyAccessToken(options.accessToken);
-        revokedSessionId = payload.sid;
-        revokedUserId = payload.sub;
+        targets.set(payload.sid, payload.sub);
       } catch {
         // Bearer invalid, fall through to refresh token check
       }
     }
 
-    if (!revokedSessionId && options.refreshToken) {
+    if (options.refreshToken) {
       const tokenHash = hashRefreshToken(options.refreshToken);
       const record = await this.repo.findRefreshTokenWithSession(tokenHash);
       if (record) {
-        revokedSessionId = record.session.id;
-        revokedUserId = record.user.id;
+        targets.set(record.session.id, record.user.id);
       }
     }
 
-    if (revokedSessionId && revokedUserId) {
-      const client = await this.pool.connect();
-      let transactionOpen = false;
-      let discardClient = true;
-      try {
-        await client.query('BEGIN');
-        transactionOpen = true;
-        discardClient = false;
-        await this.repo.revokeSession(revokedSessionId, 'logout', client);
-        await this.repo.deleteSessionPushDevices(revokedSessionId, client);
-        await client.query('COMMIT');
-        transactionOpen = false;
+    if (targets.size === 0) return;
 
+    const client = await this.pool.connect();
+    let transactionOpen = false;
+    let discardClient = true;
+    try {
+      await client.query('BEGIN');
+      transactionOpen = true;
+      discardClient = false;
+      for (const sessionId of targets.keys()) {
+        await this.repo.revokeSession(sessionId, 'logout', client);
+        await this.repo.deleteSessionPushDevices(sessionId, client);
+      }
+      await client.query('COMMIT');
+      transactionOpen = false;
+
+      for (const [sessionId, userId] of targets) {
         await this.auditLogger.log({
           actorType: 'user',
-          actorUserId: revokedUserId,
-          sessionId: revokedSessionId,
+          actorUserId: userId,
+          sessionId,
           eventType: 'auth.logout',
           outcome: 'success',
           requestId: meta?.requestId,
           ip: meta?.ip,
           userAgent: meta?.userAgent
         });
-      } catch (err) {
-        if (transactionOpen) {
-          try {
-            await client.query('ROLLBACK');
-          } catch {
-            discardClient = true;
-            logger.error('Authentication transaction rollback failed; discarding connection');
-          }
-        }
-        throw err;
-      } finally {
-        client.release(discardClient);
       }
+    } catch (err) {
+      if (transactionOpen) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          discardClient = true;
+          logger.error('Authentication transaction rollback failed; discarding connection');
+        }
+      }
+      throw err;
+    } finally {
+      client.release(discardClient);
     }
   }
 
@@ -846,7 +906,22 @@ export class AuthService {
       await client.query('BEGIN');
       transactionOpen = true;
       discardClient = false;
-      await this.repo.updateUserPassword(user.id, passwordHash, client);
+      const updated = await this.repo.updateUserPassword(
+        user.id,
+        passwordHash,
+        client,
+        user.password_hash
+      );
+      if (!updated) {
+        // The password changed after the OTP was verified (G2): abort
+        // the whole transaction — never overwrite the newer password
+        // or revoke sessions for a reset that did not happen.
+        throw new AppError({
+          httpStatus: 409,
+          code: 'VERSION_CONFLICT',
+          safeMessage: 'Your password was just changed. Please request a new reset code.'
+        });
+      }
       await this.repo.revokeAllUserSessions(user.id, 'password_reset', undefined, client);
       await this.repo.deleteAllUserPushDevices(user.id, undefined, client);
       await client.query('COMMIT');
@@ -876,12 +951,19 @@ export class AuthService {
     }
   }
 
+  /**
+   * Changes the password, revokes every other session, and rotates the
+   * current session's refresh token (G6), returning the fresh token
+   * pair. Rotation means a refresh token copied before the change —
+   * even from this session — is dead (and its reuse revokes the
+   * session), instead of surviving the password change.
+   */
   public async changePassword(
     userId: string,
     currentSessionId: string,
     input: ChangePasswordInput,
     meta?: RequestMeta
-  ): Promise<void> {
+  ): Promise<TokensDto> {
     const user = await this.repo.findUserById(userId);
     if (!user) {
       throw AppError.notFound('User not found');
@@ -905,10 +987,36 @@ export class AuthService {
       await client.query('BEGIN');
       transactionOpen = true;
       discardClient = false;
-      await this.repo.updateUserPassword(userId, passwordHash, client);
+      const updated = await this.repo.updateUserPassword(
+        userId,
+        passwordHash,
+        client,
+        user.password_hash
+      );
+      if (!updated) {
+        // Concurrent change/reset won (G2): abort, revoke nothing.
+        throw new AppError({
+          httpStatus: 409,
+          code: 'VERSION_CONFLICT',
+          safeMessage: 'Your password was just changed. Please sign in again.'
+        });
+      }
       // Revoke all OTHER sessions, keeping current session
       await this.repo.revokeAllUserSessions(userId, 'password_change', currentSessionId, client);
       await this.repo.deleteAllUserPushDevices(userId, currentSessionId, client);
+      const { rawToken, tokenHash } = generateRefreshToken();
+      const refreshExpiresAt = await this.repo.rotateCurrentSessionRefreshToken(
+        {
+          userId,
+          sessionId: currentSessionId,
+          tokenHash,
+          refreshTtlDays: getEnv().REFRESH_TOKEN_TTL_DAYS
+        },
+        client
+      );
+      if (!refreshExpiresAt) {
+        throw AppError.unauthenticated('Session is invalid or has been revoked', 'UNAUTHENTICATED');
+      }
       await client.query('COMMIT');
       transactionOpen = false;
 
@@ -921,6 +1029,17 @@ export class AuthService {
         requestId: meta?.requestId,
         ip: meta?.ip,
         userAgent: meta?.userAgent
+      });
+
+      const signedAccess = await this.tokenService.signAccessToken({
+        sub: userId,
+        sid: currentSessionId
+      });
+      return formatTokensDto({
+        accessToken: signedAccess.token,
+        accessTokenExpiresAt: signedAccess.expiresAt,
+        refreshToken: rawToken,
+        refreshTokenExpiresAt: refreshExpiresAt
       });
     } catch (err) {
       if (transactionOpen) {

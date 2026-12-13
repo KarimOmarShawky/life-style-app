@@ -10,6 +10,7 @@ import type {
   CreateUserData,
   CreateSessionData,
   CreateRefreshTokenData,
+  PreviousEmailVerificationToken,
   TokenWithSessionAndUser
 } from './auth.repository.js';
 import type { UserRow, AuthSession, RefreshTokenRow } from './auth.types.js';
@@ -242,10 +243,17 @@ export class PgAuthRepository implements AuthRepository {
   ): Promise<void> {
     const executor = this.getExecutor(client);
     await executor.query(
-      `UPDATE auth_sessions 
-       SET revoked_at = now(), revoked_reason = $1 
+      `UPDATE auth_sessions
+       SET revoked_at = now(), revoked_reason = $1
        WHERE id = $2 AND revoked_at IS NULL`,
       [reason, sessionId]
+    );
+    // The session's refresh-token rows die with it (G7): a revoked
+    // session must not leave a live-looking token behind.
+    await executor.query(
+      `UPDATE refresh_tokens SET revoked_at = now()
+       WHERE session_id = $1 AND revoked_at IS NULL`,
+      [sessionId]
     );
   }
 
@@ -257,32 +265,140 @@ export class PgAuthRepository implements AuthRepository {
   ): Promise<void> {
     const executor = this.getExecutor(client);
     let query = `
-      UPDATE auth_sessions 
-      SET revoked_at = now(), revoked_reason = $1 
+      UPDATE auth_sessions
+      SET revoked_at = now(), revoked_reason = $1
       WHERE user_id = $2 AND revoked_at IS NULL
     `;
     const values: (string | undefined)[] = [reason, userId];
+    let tokenQuery = `
+      UPDATE refresh_tokens SET revoked_at = now()
+      WHERE user_id = $1 AND revoked_at IS NULL
+    `;
+    const tokenValues: (string | undefined)[] = [userId];
 
     if (exceptSessionId) {
       query += ` AND id != $3`;
       values.push(exceptSessionId);
+      tokenQuery += ` AND session_id != $2`;
+      tokenValues.push(exceptSessionId);
     }
 
     await executor.query(query, values);
+    await executor.query(tokenQuery, tokenValues);
   }
 
   public async updateUserPassword(
     userId: string,
     passwordHash: string,
+    client?: pg.PoolClient,
+    expectedPasswordHash?: string
+  ): Promise<boolean> {
+    const executor = this.getExecutor(client);
+    // Conditional on the hash the caller verified/read (G2): if a
+    // concurrent change/reset already replaced it, this updates zero
+    // rows instead of overwriting the newer password.
+    const res =
+      expectedPasswordHash === undefined
+        ? await executor.query(
+            `UPDATE users
+             SET password_hash = $1, password_changed_at = now(), updated_at = now()
+             WHERE id = $2`,
+            [passwordHash, userId]
+          )
+        : await executor.query(
+            `UPDATE users
+             SET password_hash = $1, password_changed_at = now(), updated_at = now()
+             WHERE id = $2 AND password_hash = $3`,
+            [passwordHash, userId, expectedPasswordHash]
+          );
+    return res.rowCount === 1;
+  }
+
+  public async enforceSessionCap(
+    userId: string,
+    maxActiveSessions: number,
     client?: pg.PoolClient
   ): Promise<void> {
     const executor = this.getExecutor(client);
+    // Serialize concurrent logins for this account inside the caller's
+    // transaction, so two simultaneous logins cannot each keep a
+    // different "newest 10" and leave 11+ active.
+    await executor.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [userId]);
     await executor.query(
-      `UPDATE users 
-       SET password_hash = $1, password_changed_at = now(), updated_at = now() 
-       WHERE id = $2`,
-      [passwordHash, userId]
+      `WITH ranked AS (
+         SELECT id,
+                ROW_NUMBER() OVER (ORDER BY created_at DESC, id DESC) AS rn
+           FROM auth_sessions
+          WHERE user_id = $1 AND revoked_at IS NULL AND absolute_expires_at > now()
+       ),
+       excess AS (SELECT id FROM ranked WHERE rn > $2),
+       revoked AS (
+         UPDATE auth_sessions
+            SET revoked_at = now(), revoked_reason = 'session_cap'
+          WHERE id IN (SELECT id FROM excess) AND revoked_at IS NULL
+          RETURNING id
+       ),
+       tokens AS (
+         UPDATE refresh_tokens SET revoked_at = now()
+          WHERE session_id IN (SELECT id FROM revoked) AND revoked_at IS NULL
+          RETURNING id
+       )
+       DELETE FROM push_devices WHERE session_id IN (SELECT id FROM revoked)`,
+      [userId, maxActiveSessions]
     );
+  }
+
+  public async rotateCurrentSessionRefreshToken(
+    data: { userId: string; sessionId: string; tokenHash: Buffer; refreshTtlDays: number },
+    client?: pg.PoolClient
+  ): Promise<Date | null> {
+    const executor = this.getExecutor(client);
+    // Lock the session row: rotation, revocation and the cap all
+    // serialize on it inside the caller's transaction.
+    const sessionRes = await executor.query<{ absolute_expires_at: Date }>(
+      `SELECT absolute_expires_at FROM auth_sessions
+        WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+          AND absolute_expires_at > now()
+        FOR UPDATE`,
+      [data.sessionId, data.userId]
+    );
+    const session = sessionRes.rows[0];
+    if (!session) return null;
+
+    const oldRes = await executor.query<{ id: string }>(
+      `SELECT id FROM refresh_tokens
+        WHERE session_id = $1 AND user_id = $2
+          AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+        ORDER BY issued_at DESC, id DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [data.sessionId, data.userId]
+    );
+    const oldTokenId = oldRes.rows[0]?.id;
+
+    const expiresAt = new Date(
+      Math.min(
+        Date.now() + data.refreshTtlDays * 24 * 60 * 60 * 1000,
+        new Date(session.absolute_expires_at).getTime()
+      )
+    );
+    const insertRes = await executor.query<{ id: string }>(
+      `INSERT INTO refresh_tokens (session_id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id`,
+      [data.sessionId, data.userId, data.tokenHash, expiresAt]
+    );
+    if (oldTokenId) {
+      await executor.query(
+        `UPDATE refresh_tokens SET rotated_at = now(), replaced_by = $1 WHERE id = $2`,
+        [insertRes.rows[0]!.id, oldTokenId]
+      );
+    }
+    await executor.query(
+      `UPDATE auth_sessions SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL`,
+      [data.sessionId]
+    );
+    return expiresAt;
   }
 
   public async updateLastLogin(userId: string, client?: pg.PoolClient): Promise<void> {
@@ -318,17 +434,57 @@ export class PgAuthRepository implements AuthRepository {
     userId: string,
     tokenHash: Buffer,
     expiresAt: Date
-  ): Promise<void> {
+  ): Promise<PreviousEmailVerificationToken | null> {
     // One live token per account: issuing a new one invalidates the old.
-    await this.pool.query(
-      `INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (user_id) DO UPDATE SET
-         token_hash = EXCLUDED.token_hash,
-         expires_at = EXCLUDED.expires_at,
-         created_at = now()`,
+    // The previous token is returned so the caller can restore it when
+    // the mail send fails (the account must not be left holding a token
+    // that was never delivered while the delivered one is dead).
+    const res = await this.pool.query<{
+      prev_token_hash: Buffer | null;
+      prev_expires_at: Date | null;
+    }>(
+      `WITH previous AS (
+         SELECT token_hash, expires_at FROM email_verification_tokens WHERE user_id = $1
+       ),
+       upserted AS (
+         INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET
+           token_hash = EXCLUDED.token_hash,
+           expires_at = EXCLUDED.expires_at,
+           created_at = now()
+         RETURNING user_id
+       )
+       SELECT (SELECT token_hash FROM previous) AS prev_token_hash,
+              (SELECT expires_at FROM previous) AS prev_expires_at
+         FROM upserted`,
       [userId, tokenHash, expiresAt]
     );
+    const row = res.rows[0];
+    if (!row?.prev_token_hash || !row.prev_expires_at) return null;
+    return { tokenHash: row.prev_token_hash, expiresAt: new Date(row.prev_expires_at) };
+  }
+
+  public async restoreEmailVerificationToken(
+    userId: string,
+    previous: PreviousEmailVerificationToken | null,
+    failedTokenHash: Buffer
+  ): Promise<void> {
+    // Conditional on the failed token still being stored: if a newer
+    // token was issued meanwhile, it wins and nothing is restored.
+    if (previous) {
+      await this.pool.query(
+        `UPDATE email_verification_tokens
+            SET token_hash = $2, expires_at = $3
+          WHERE user_id = $1 AND token_hash = $4`,
+        [userId, previous.tokenHash, previous.expiresAt, failedTokenHash]
+      );
+    } else {
+      await this.pool.query(
+        `DELETE FROM email_verification_tokens WHERE user_id = $1 AND token_hash = $2`,
+        [userId, failedTokenHash]
+      );
+    }
   }
 
   public async consumeEmailVerificationToken(
@@ -340,10 +496,15 @@ export class PgAuthRepository implements AuthRepository {
       await client.query('BEGIN');
       // Single-use: the row is deleted in the same transaction that marks
       // the account verified, so a token can never be replayed.
+      // A disabled account cannot claim/verify itself back to life:
+      // the token is left unconsumed and the caller sees the generic
+      // invalid-or-expired answer.
       const consumed = await client.query<{ user_id: string }>(
-        `DELETE FROM email_verification_tokens
-         WHERE token_hash = $1 AND expires_at > now()
-         RETURNING user_id`,
+        `DELETE FROM email_verification_tokens t
+         USING users u
+         WHERE t.token_hash = $1 AND t.expires_at > now()
+           AND u.id = t.user_id AND u.status <> 'disabled'
+         RETURNING t.user_id`,
         [tokenHash]
       );
       const userId = consumed.rows[0]?.user_id;
@@ -364,6 +525,11 @@ export class PgAuthRepository implements AuthRepository {
         await client.query(
           `UPDATE auth_sessions SET revoked_at = now(),
              revoked_reason = 'email_verification'
+           WHERE user_id = $1 AND revoked_at IS NULL`,
+          [userId]
+        );
+        await client.query(
+          `UPDATE refresh_tokens SET revoked_at = now()
            WHERE user_id = $1 AND revoked_at IS NULL`,
           [userId]
         );

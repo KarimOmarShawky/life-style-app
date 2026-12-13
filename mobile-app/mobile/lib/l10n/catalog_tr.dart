@@ -87,6 +87,17 @@ const Map<String, String> trCatalog = {
   'passwordResetSuccess':
       'Şifre başarıyla sıfırlandı! Artık giriş yapabilirsin',
   'passwordsDoNotMatch': 'Şifreler eşleşmiyor',
+  'checkEmailTitle': 'E-postanı kontrol et',
+  'checkEmailBody':
+      '{email} adresine bir doğrulama belirteci gönderdik. Aşağıya yapıştır ve hesabının şifresini seç.',
+  'verificationToken': 'Doğrulama belirteci',
+  'enterVerificationTokenPrompt': 'E-postadaki belirteci yapıştır.',
+  'checkEmailChoosePassword': 'Hesap şifreni seç',
+  'verifyAndSignIn': 'Doğrula ve giriş yap',
+  'resendVerificationEmail': 'Doğrulama e-postasını yeniden gönder',
+  'verificationEmailResent':
+      'Bu adresin doğrulama bekleyen bir hesabı varsa yeni bir e-posta yolda.',
+  'backToSignIn': 'Girişe dön',
   'selectAll': 'Tümünü seç',
   'deleteSelected': 'Seçilenleri sil',
   'deleteSelectedConfirm': 'Seçili öğeleri silmek istediğine emin misin?',

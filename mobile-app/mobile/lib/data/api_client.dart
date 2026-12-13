@@ -573,8 +573,13 @@ class ApiClient {
             }).stream);
   }
 
-  /// Rotates a stored refresh token during app restoration. A single request
-  /// must consume each refresh token because the backend intentionally has no
+  /// Restores a stored session during app start. When the access token is
+  /// still unexpired the stored pair is reused as-is and no rotation is
+  /// performed (G3): rotating on every cold start needlessly consumes the
+  /// single-use refresh token, so any transient failure during that
+  /// rotation used to risk the whole session. Only an expired (or
+  /// imminently expiring) access token rotates. A single request must
+  /// consume each refresh token because the backend intentionally has no
   /// grace window and revokes a session on token reuse.
   Future<SessionTokens?> restoreSession() async {
     final generation = _sessionGeneration;
@@ -582,6 +587,13 @@ class ApiClient {
     final current = await _readCredentials(generation, valid);
     _checkSessionGeneration(generation);
     if (current == null) return null;
+    // Small leeway so a token expiring mid-restore is rotated now rather
+    // than failing the first authenticated request.
+    final usableUntil =
+        DateTime.now().toUtc().add(const Duration(seconds: 30));
+    if (current.accessTokenExpiresAt.toUtc().isAfter(usableUntil)) {
+      return current;
+    }
     await _ensureRefresh(current, generation, valid);
     final restored = await _readCredentials(generation, valid);
     _checkSessionGeneration(generation);
@@ -709,12 +721,24 @@ class ApiClient {
         _rotationSuccessors.remove(_rotationSuccessors.keys.first);
       }
     } catch (error) {
-      // If the response was lost after the server committed rotation, retrying
-      // the old opaque token would trigger strict reuse detection. Discard the
-      // uncertain pair and require a fresh login instead.
+      // Clear the stored pair only on a definitive rejection: 401
+      // INVALID_REFRESH_TOKEN proves the server will never accept this
+      // refresh token again. Transient failures (429, 5xx) keep the pair
+      // so a later attempt can retry the same rotation (G3).
+      //
+      // Ambiguous network failures also keep the pair, which is a
+      // deliberate tradeoff: if the server committed the rotation but the
+      // response was lost, retrying the old token trips strict reuse
+      // detection and the session is revoked server-side — but that retry
+      // then returns the definitive 401 above and clears locally. The
+      // alternative (clearing on any ambiguity) logs the user out on
+      // every flaky connection during rotation, which is far more common
+      // than a lost-but-committed rotation response.
       if (generation == _sessionGeneration &&
           (sessionIsCurrent == null || sessionIsCurrent()) &&
-          !(error is ApiException && error.code == 'SESSION_CHANGED')) {
+          error is ApiException &&
+          error.statusCode == 401 &&
+          error.code == 'INVALID_REFRESH_TOKEN') {
         await _clearCredentialsIfCurrent(current, generation, sessionIsCurrent);
       }
       if (error is ApiException) rethrow;

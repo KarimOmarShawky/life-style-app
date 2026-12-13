@@ -85,6 +85,8 @@ services:
       OTP_HMAC_SECRET: "${LOCAL_OTP_HMAC_SECRET:?Generate fresh private setup first}"
       EMAIL_HOST: mailpit
       EMAIL_PORT: 1025
+      EMAIL_SECURE: "false"
+      REQUIRE_EMAIL_VERIFICATION: "false"
     ports:
       - "3000:3000"
     depends_on:
@@ -113,6 +115,8 @@ services:
       OTP_HMAC_SECRET: "${LOCAL_OTP_HMAC_SECRET:?Generate fresh private setup first}"
       EMAIL_HOST: mailpit
       EMAIL_PORT: 1025
+      EMAIL_SECURE: "false"
+      REQUIRE_EMAIL_VERIFICATION: "false"
     depends_on:
       migrate:
         condition: service_completed_successfully

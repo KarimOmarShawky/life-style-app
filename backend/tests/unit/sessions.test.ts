@@ -370,15 +370,18 @@ describe('owner-run production SQL (G6)', () => {
     expect(migrationSource).toContain("LIKE '%revoked_reason = ANY%'");
   });
 
-  it('keeps both schema snapshots in step with the migration', () => {
-    for (const snapshot of [
-      'schema.sql',
-      'backend/src/infrastructure/database/postgres/schema-sql.ts'
-    ]) {
-      const text = repoFile(snapshot).replace(/\\n/g, '\n');
-      expect(text, snapshot).toContain(
-        "'reuse_detected', 'account_disabled', 'account_deletion', 'user_revoked'\n"
-      );
-    }
+  it('keeps schema snapshots in step with the revoked-reason migrations', () => {
+    // 179285 adds 'email_verification' + 'session_cap' on top of this
+    // migration's 'user_revoked'; both snapshots carry all three.
+    const backend = repoFile('backend/src/infrastructure/database/postgres/schema-sql.ts').replace(
+      /\\n/g,
+      '\n'
+    );
+    expect(backend).toContain(
+      "'reuse_detected', 'account_disabled', 'account_deletion', 'user_revoked',\n"
+    );
+    expect(backend).toContain("'email_verification', 'session_cap'");
+    const root = repoFile('schema.sql');
+    expect(root).toContain("'email_verification', 'session_cap'");
   });
 });

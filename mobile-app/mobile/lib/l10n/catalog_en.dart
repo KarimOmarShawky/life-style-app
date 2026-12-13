@@ -125,6 +125,17 @@ const Map<String, String> enCatalog = {
   'confirmNewPassword': 'Confirm New Password',
   'passwordResetSuccess': 'Password reset successfully! You can now login',
   'passwordsDoNotMatch': 'Passwords do not match',
+  'checkEmailTitle': 'Check your email',
+  'checkEmailBody':
+      'We sent a verification token to {email}. Paste it below and choose the password for your account.',
+  'verificationToken': 'Verification token',
+  'enterVerificationTokenPrompt': 'Paste the token from the email.',
+  'checkEmailChoosePassword': 'Choose your account password',
+  'verifyAndSignIn': 'Verify and sign in',
+  'resendVerificationEmail': 'Resend verification email',
+  'verificationEmailResent':
+      'If this address has an account waiting for verification, a new email is on its way.',
+  'backToSignIn': 'Back to sign in',
   'selectAll': 'Select All',
   'deleteSelected': 'Delete Selected',
   'deleteSelectedConfirm': 'Are you sure you want to delete selected items?',

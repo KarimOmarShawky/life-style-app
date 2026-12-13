@@ -133,7 +133,7 @@ class _SlowLogoutRepository extends AuthRepository {
 
   @override
   Future<void> logout() async {
-    logoutStarted.complete();
+    if (!logoutStarted.isCompleted) logoutStarted.complete();
     await finishLogout.future;
   }
 }
@@ -154,7 +154,7 @@ class _RacingAuthRepository extends _SlowLogoutRepository {
 
   @override
   Future<AppUser> login({required String email, required String password}) {
-    loginStarted.complete();
+    if (!loginStarted.isCompleted) loginStarted.complete();
     return finishLogin.future;
   }
 }
@@ -223,7 +223,7 @@ class _SlowCleanup {
   bool cleared = false;
 
   Future<void> clear() async {
-    clearStarted.complete();
+    if (!clearStarted.isCompleted) clearStarted.complete();
     await finishClear.future;
     if (fail) throw StateError('wallet cleanup failed');
     cleared = true;
@@ -278,9 +278,12 @@ void main() {
     await scenario(fail: true);
   });
   test('an old profile response cannot replace the new account', () async {
+    FakeSecureStorage().install();
     final repo = _RacingProfileRepository();
     final container = ProviderContainer(overrides: [
       authRepositoryProvider.overrideWithValue(repo),
+      retiredDataCleanupProvider.overrideWithValue(() async {}),
+      signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
     ]);
     addTearDown(container.dispose);
     final accountA = (await container.read(authProvider.future))!;
@@ -289,6 +292,9 @@ void main() {
     final rejected = expectLater(update, throwsStateError);
     await repo.updateStarted.future.timeout(const Duration(seconds: 1));
     final login = auth.signIn(email: _accountB.email, password: 'password');
+    // Direct A->B sign-in logs A out (and cleans up) before login runs.
+    await repo.logoutStarted.future.timeout(const Duration(seconds: 1));
+    repo.finishLogout.complete();
     await repo.loginStarted.future.timeout(const Duration(seconds: 1));
     repo.finishLogin.complete(_accountB);
     await login;
@@ -300,9 +306,12 @@ void main() {
 
   test('stale deletion actions do not request a new account profile', () async {
     for (final cancel in [false, true]) {
+      FakeSecureStorage().install();
       final repo = _RacingDeletionRepository();
       final container = ProviderContainer(overrides: [
         authRepositoryProvider.overrideWithValue(repo),
+        retiredDataCleanupProvider.overrideWithValue(() async {}),
+        signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
       ]);
       addTearDown(container.dispose);
       await container.read(authProvider.future);
@@ -313,6 +322,8 @@ void main() {
       final rejected = expectLater(action, throwsStateError);
       await repo.actionStarted.future.timeout(const Duration(seconds: 1));
       final login = auth.signIn(email: _accountB.email, password: 'password');
+      await repo.logoutStarted.future.timeout(const Duration(seconds: 1));
+      repo.finishLogout.complete();
       await repo.loginStarted.future.timeout(const Duration(seconds: 1));
       repo.finishLogin.complete(_accountB);
       await login;
@@ -325,9 +336,12 @@ void main() {
 
   test('profile work is superseded at login start even for the same account',
       () async {
+    FakeSecureStorage().install();
     final repo = _RacingAuthRepository();
     final container = ProviderContainer(overrides: [
       authRepositoryProvider.overrideWithValue(repo),
+      retiredDataCleanupProvider.overrideWithValue(() async {}),
+      signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
     ]);
     addTearDown(container.dispose);
     final account = (await container.read(authProvider.future))!;
@@ -339,6 +353,8 @@ void main() {
     expect(container.read(authTransitionSignalProvider), signalBefore + 1);
     expect(auth.activeAccount, isNull);
     expect(auth.sessionIsCurrent(account.id, originalGeneration), isFalse);
+    await repo.logoutStarted.future.timeout(const Duration(seconds: 1));
+    repo.finishLogout.complete();
     await repo.loginStarted.future.timeout(const Duration(seconds: 1));
     repo.finishLogin.complete(account);
     await login;
@@ -363,19 +379,18 @@ void main() {
 
     final login =
         auth.signIn(email: 'other@example.test', password: 'password');
-    await repo.loginStarted.future.timeout(const Duration(seconds: 1));
+    // Direct A->B sign-in logs A out first; login has not started yet.
+    await repo.logoutStarted.future.timeout(const Duration(seconds: 1));
+    expect(repo.loginStarted.isCompleted, isFalse);
     final signOut = auth.signOut();
     expect(auth.activeAccount, isNull);
     await credentials.clearStarted.future.timeout(const Duration(seconds: 1));
     credentials.finishClear.complete();
-    // Logout is serialized behind the already-started login, but wallet
-    // cleanup began immediately and its result cannot become active in UI.
-    expect(repo.logoutStarted.isCompleted, isFalse);
-    repo.finishLogin.complete(_accountB);
-    await login;
-    expect(auth.activeAccount, isNull);
-    await repo.logoutStarted.future.timeout(const Duration(seconds: 1));
     repo.finishLogout.complete();
+    // The fenced login never runs and cannot publish B.
+    await login;
+    expect(repo.loginStarted.isCompleted, isFalse);
+    expect(auth.activeAccount, isNull);
     await signOut;
     expect(container.read(authProvider).asData?.value, isNull);
   });
@@ -452,7 +467,8 @@ void main() {
     var loginCalls = 0;
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/auth/logout')) {
-        expect(request.headers['authorization'], 'Bearer old-access');
+        expect(request.headers['authorization'], isNull);
+        expect(jsonDecode(request.body), {'refreshToken': 'old-refresh'});
         logoutStarted.complete();
         await finishLogout.future;
         return http.Response('', 204);

@@ -89,6 +89,17 @@ const Map<String, String> frCatalog = {
   'passwordResetSuccess':
       'Mot de passe réinitialisé ! Vous pouvez vous connecter',
   'passwordsDoNotMatch': 'Les mots de passe ne correspondent pas',
+  'checkEmailTitle': 'Vérifiez votre e-mail',
+  'checkEmailBody':
+      'Nous avons envoyé un jeton de vérification à {email}. Collez-le ci-dessous et choisissez le mot de passe de votre compte.',
+  'verificationToken': 'Jeton de vérification',
+  'enterVerificationTokenPrompt': 'Collez le jeton reçu par e-mail.',
+  'checkEmailChoosePassword': 'Choisissez le mot de passe de votre compte',
+  'verifyAndSignIn': 'Vérifier et se connecter',
+  'resendVerificationEmail': 'Renvoyer l\'e-mail de vérification',
+  'verificationEmailResent':
+      'Si cette adresse a un compte en attente de vérification, un nouvel e-mail est en route.',
+  'backToSignIn': 'Retour à la connexion',
   'selectAll': 'Tout sélectionner',
   'deleteSelected': 'Supprimer la sélection',
   'deleteSelectedConfirm':

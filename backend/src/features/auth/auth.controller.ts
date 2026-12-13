@@ -178,8 +178,15 @@ export class AuthController {
         throw AppError.unauthenticated('Authentication required', 'UNAUTHENTICATED');
       }
       const input = changePasswordSchema.parse(req.body);
-      await this.authService.changePassword(req.user.id, req.sessionId, input, extractMeta(req));
-      res.status(204).send();
+      // The current session's refresh token was rotated (G6): the
+      // client must store this fresh pair and discard the old one.
+      const tokens = await this.authService.changePassword(
+        req.user.id,
+        req.sessionId,
+        input,
+        extractMeta(req)
+      );
+      res.status(200).json(tokens);
     } catch (err) {
       next(err);
     }

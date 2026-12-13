@@ -86,6 +86,17 @@ const Map<String, String> esCatalog = {
   'confirmNewPassword': 'Confirmar nueva contraseña',
   'passwordResetSuccess': '¡Contraseña restablecida! Ya puedes iniciar sesión',
   'passwordsDoNotMatch': 'Las contraseñas no coinciden',
+  'checkEmailTitle': 'Revisa tu correo',
+  'checkEmailBody':
+      'Enviamos un token de verificación a {email}. Pégalo abajo y elige la contraseña de tu cuenta.',
+  'verificationToken': 'Token de verificación',
+  'enterVerificationTokenPrompt': 'Pega el token del correo.',
+  'checkEmailChoosePassword': 'Elige la contraseña de tu cuenta',
+  'verifyAndSignIn': 'Verificar e iniciar sesión',
+  'resendVerificationEmail': 'Reenviar correo de verificación',
+  'verificationEmailResent':
+      'Si esta dirección tiene una cuenta esperando verificación, un nuevo correo va en camino.',
+  'backToSignIn': 'Volver a iniciar sesión',
   'selectAll': 'Seleccionar todo',
   'deleteSelected': 'Eliminar selección',
   'deleteSelectedConfirm':

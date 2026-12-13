@@ -7,6 +7,30 @@ import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 import 'package:lifestyle_mobile/data/session_tokens.dart';
 import 'package:lifestyle_mobile/data/token_store.dart';
 
+/// Outcome of a registration attempt, parsed from the response body
+/// before any token is written. In verification-first mode the server
+/// issues no session: the account exists only as pending until the
+/// emailed token is confirmed, so there is nothing to store.
+sealed class RegisterOutcome {
+  const RegisterOutcome();
+}
+
+/// Registration issued a session; [user] is signed in and its tokens are
+/// already persisted.
+final class AuthenticatedRegisterOutcome extends RegisterOutcome {
+  const AuthenticatedRegisterOutcome(this.user);
+
+  final AppUser user;
+}
+
+/// Registration is pending email verification for [email]. No tokens were
+/// issued or written; the UI routes to the check-email screen.
+final class VerificationRequiredRegisterOutcome extends RegisterOutcome {
+  const VerificationRequiredRegisterOutcome(this.email);
+
+  final String email;
+}
+
 class AuthRepository {
   const AuthRepository({required ApiClient api, required TokenStore tokens})
       : _api = api,
@@ -84,7 +108,9 @@ class AuthRepository {
       }
       return AppUser.fromJson(response['user'] as Map<String, dynamic>);
     } on ApiException catch (error) {
-      if (error.statusCode == 401 && error.code != 'SESSION_CHANGED') {
+      // Only a definitive authentication rejection discards the pair;
+      // transient failures (429/5xx/network) keep it retryable (G3).
+      if (error.isAuthenticationFailure) {
         await _clearIfMatches(session, valid);
       }
       rethrow;
@@ -110,7 +136,7 @@ class AuthRepository {
     return _saveAuthentication(response, valid);
   }
 
-  Future<AppUser> register({
+  Future<RegisterOutcome> register({
     required String email,
     required String password,
     required String displayName,
@@ -132,7 +158,112 @@ class AuthRepository {
       },
     );
     _check(valid);
-    return _saveAuthentication(response, valid);
+    // Parse the sealed outcome before any token write: a
+    // verificationRequired response must never persist credentials, even
+    // if a (buggy or future) body also carried tokens.
+    if (response is Map<String, dynamic> &&
+        response['verificationRequired'] == true) {
+      return VerificationRequiredRegisterOutcome(email.trim());
+    }
+    return AuthenticatedRegisterOutcome(
+        await _saveAuthentication(response, valid));
+  }
+
+  /// Confirms the emailed verification [token], setting [newPassword] as
+  /// the account password (the registration password was discarded in
+  /// verification-first mode), then signs in with it so the user lands
+  /// authenticated. If the confirm response itself ever carries a session
+  /// it is saved directly instead of a second login round-trip.
+  Future<AppUser> confirmEmailVerification({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    invalidateSessionRetries();
+    final valid = _api.captureCredentialGeneration();
+    await _clearForGeneration(valid);
+    _check(valid);
+    final response = await _api.post(
+      'auth/email-verification/confirm',
+      authenticated: false,
+      body: {'token': token.trim(), 'newPassword': newPassword},
+    );
+    _check(valid);
+    if (response is Map<String, dynamic> &&
+        response['tokens'] is Map<String, dynamic> &&
+        response['user'] is Map<String, dynamic>) {
+      return _saveAuthentication(response, valid);
+    }
+    return login(email: email, password: newPassword);
+  }
+
+  /// Asks the server to re-send the verification email. The response is
+  /// generic by design (identical whether or not a pending account exists
+  /// for [email]); callers must not surface account existence from it.
+  Future<void> resendEmailVerification(String email) async {
+    await _api.post(
+      'auth/email-verification/resend',
+      authenticated: false,
+      body: {'email': email.trim()},
+    );
+  }
+
+  /// Changes the signed-in account's password. When the API returns a
+  /// rotated token pair (session rotation on password change) it replaces
+  /// the stored pair under the current generation fence; a bare success
+  /// response leaves the existing pair untouched. Returns the refreshed
+  /// user when the response carries one.
+  Future<AppUser?> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final valid = _api.captureCredentialGeneration();
+    final response = await _api.request(
+      'POST',
+      'auth/change-password',
+      body: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      },
+      sessionIsCurrent: valid,
+    );
+    _check(valid);
+    // The API returns the rotated TokensDto at the top level; accept a
+    // nested `tokens` object too so either envelope persists the pair.
+    final tokensJson = response is Map<String, dynamic>
+        ? (response['tokens'] is Map<String, dynamic>
+            ? response['tokens'] as Map<String, dynamic>
+            : (response['accessToken'] is String &&
+                    response['refreshToken'] is String
+                ? response
+                : null))
+        : null;
+    if (tokensJson != null) {
+      await _writeForGeneration(
+        SessionTokens(
+          accessToken: tokensJson['accessToken'] as String,
+          accessTokenExpiresAt:
+              DateTime.parse(tokensJson['accessTokenExpiresAt'] as String),
+          refreshToken: tokensJson['refreshToken'] as String,
+          refreshTokenExpiresAt:
+              DateTime.parse(tokensJson['refreshTokenExpiresAt'] as String),
+        ),
+        valid,
+      );
+    }
+    if (response is Map<String, dynamic> &&
+        response['user'] is Map<String, dynamic>) {
+      return AppUser.fromJson(response['user'] as Map<String, dynamic>);
+    }
+    return null;
+  }
+
+  /// Discards stored credentials without a server round-trip (local
+  /// sign-out after e.g. a password reset revoked the sessions).
+  Future<void> clearStoredCredentials() async {
+    invalidateSessionRetries();
+    final valid = _api.captureCredentialGeneration();
+    await _clearForGeneration(valid);
   }
 
   Future<void> requestPasswordReset(String email) async {
@@ -207,9 +338,30 @@ class AuthRepository {
   Future<void> logout() async {
     invalidateSessionRetries();
     final valid = _api.captureCredentialGeneration();
+    // Include the refresh token so the server can revoke this session
+    // even when the access token has already expired (G7); the access
+    // token alone cannot identify the session then. Read it before the
+    // request, while the generation fence still owns the pair.
+    String? refreshToken;
+    final store = _tokens;
+    if (store is SessionBoundTokenStore) {
+      try {
+        refreshToken = (await store.readForSession(valid))?.refreshToken;
+      } on StaleCredentialOperation {
+        throw _stale;
+      }
+    }
+    _check(valid);
     try {
       await _api.request('POST', 'auth/logout',
-          body: {}, sessionIsCurrent: valid);
+          // With a refresh token in the body the session is identified by
+          // it alone; sending the bearer too could trigger a TOKEN_EXPIRED
+          // rotation that revokes the very token named in the body.
+          authenticated: refreshToken == null,
+          body: {
+            if (refreshToken != null) 'refreshToken': refreshToken,
+          },
+          sessionIsCurrent: valid);
     } finally {
       await _clearForGeneration(valid);
     }

@@ -14,7 +14,11 @@ import 'package:lifestyle_mobile/features/ai/presentation/ai_report_sheet.dart';
 import 'package:lifestyle_mobile/features/auth/data/auth_repository.dart';
 import 'package:lifestyle_mobile/features/auth/data/user_model.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
+import 'package:lifestyle_mobile/features/ai/data/ai_service.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_secure_storage.dart';
 
 // Characterization probe: real AuthController, Navigator and report sheet,
 // but a minimal host, fake repository and mock HTTP. The transition is invoked
@@ -52,6 +56,11 @@ class _Repository extends AuthRepository {
   @override
   Future<AppUser?> restoreSession() async => _user('A');
   @override
+  Future<void> logout() async {
+    await store.clear();
+  }
+
+  @override
   Future<AppUser> login(
       {required String email, required String password}) async {
     await store.write(_token('B'));
@@ -82,9 +91,13 @@ void main() {
       tokenStore: store,
       httpClient: transport,
     );
+    FakeSecureStorage().install();
+    SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer(overrides: [
       authRepositoryProvider.overrideWithValue(_Repository(api, store)),
       aiReportsClientProvider.overrideWithValue(ApiAiReportsClient(api)),
+      retiredDataCleanupProvider.overrideWithValue(() async {}),
+      signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
     ]);
     addTearDown(() {
       container.dispose();
@@ -123,9 +136,11 @@ void main() {
     expect(find.text(labels.aiReportTitle), findsOneWidget);
 
     // Invoke the production controller, not an actual sign-out/sign-in UI.
-    await container
+    // Direct A->B sign-in runs the local sign-out cleanup (platform
+    // channels), so it must run in the real-async zone.
+    await tester.runAsync(() => container
         .read(authProvider.notifier)
-        .signIn(email: 'B@example.test', password: 'synthetic');
+        .signIn(email: 'B@example.test', password: 'synthetic'));
     await tester.pumpAndSettle();
     expect(container.read(authProvider).asData?.value?.id, 'B');
     expect(find.text(labels.aiReportTitle), findsOneWidget,

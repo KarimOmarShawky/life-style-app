@@ -85,7 +85,9 @@ function fixture(options?: { missingUser?: boolean }) {
     ),
     revokeSession: vi.fn(async () => {}),
     revokeAllUserSessions: vi.fn(async () => {}),
-    updateUserPassword: vi.fn(async () => {}),
+    updateUserPassword: vi.fn(async () => true),
+    enforceSessionCap: vi.fn(async () => {}),
+    rotateCurrentSessionRefreshToken: vi.fn(async () => new Date(Date.now() + 60_000)),
     updateLastLogin: vi.fn(async () => {}),
     deleteSessionPushDevices: vi.fn(async () => {}),
     deleteAllUserPushDevices: vi.fn(async () => {})

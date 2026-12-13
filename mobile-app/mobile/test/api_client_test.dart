@@ -472,9 +472,15 @@ void main() {
     });
 
     test(
-      'clears uncertain credentials when rotation cannot be confirmed',
+      'clears credentials on definitive INVALID_REFRESH_TOKEN rotation',
       () async {
-        final store = MemoryTokenStore(_tokens('access', 'refresh'));
+        final store = MemoryTokenStore(SessionTokens(
+          accessToken: 'access',
+          refreshToken: 'refresh',
+          accessTokenExpiresAt:
+              DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+          refreshTokenExpiresAt: DateTime.utc(2030),
+        ));
         final client = ApiClient(
           baseUri: Uri.parse('https://api.example.test/api/v1/'),
           tokenStore: store,

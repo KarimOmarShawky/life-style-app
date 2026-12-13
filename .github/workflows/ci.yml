@@ -261,7 +261,7 @@ jobs:
           node-version: 24
 
       - name: Cache Android build dependencies
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: false
 
@@ -440,7 +440,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           # Never export Gradle state from a job handling private signing material.
           cache-disabled: true

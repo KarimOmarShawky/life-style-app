@@ -13,11 +13,15 @@ import 'ai_history_account_isolation_test.dart' show DelayedTokens;
 const _limit = Duration(seconds: 5);
 final _clock = Stopwatch();
 void _startTrace(String name) {
-  _clock..reset()..start();
+  _clock
+    ..reset()
+    ..start();
   _trace('case start: $name');
 }
-// ignore: avoid_print
-void _trace(String event) => print('STAGE1C +${_clock.elapsedMilliseconds}ms $event');
+
+void _trace(String event) =>
+    // ignore: avoid_print
+    print('STAGE1C +${_clock.elapsedMilliseconds}ms $event');
 
 Future<void> _cancel(StreamSubscription<dynamic> subscription) async {
   _trace('cancel invoked');
@@ -49,8 +53,11 @@ class _TraceTransport extends BackendAiTransport {
     bool Function()? sessionIsCurrent,
   }) {
     _trace('entered chatStream');
-    return super.chatStream(history: history, message: message,
-        languageName: languageName, timeout: timeout,
+    return super.chatStream(
+        history: history,
+        message: message,
+        languageName: languageName,
+        timeout: timeout,
         sessionIsCurrent: sessionIsCurrent);
   }
 }
@@ -137,7 +144,8 @@ class _ResponseClient extends http.BaseClient {
   }
 }
 
-ApiClient _api(DelayedTokens tokens, http.Client Function() factory) => ApiClient(
+ApiClient _api(DelayedTokens tokens, http.Client Function() factory) =>
+    ApiClient(
       baseUri: Uri.parse('https://example.test/'),
       tokenStore: tokens,
       eventStreamClientFactory: factory,
@@ -146,21 +154,33 @@ ApiClient _api(DelayedTokens tokens, http.Client Function() factory) => ApiClien
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('open response cancellation reaches body and closes its client', () async {
-    _startTrace('open response cancellation reaches body and closes its client');
+  test('open response cancellation reaches body and closes its client',
+      () async {
+    _startTrace(
+        'open response cancellation reaches body and closes its client');
     final tokens = DelayedTokens()..result.complete(_tokens());
     final client = _ResponseClient();
     final api = _api(tokens, () => client);
     addTearDown(api.close);
     addTearDown(() async {
       if (client.listening.isCompleted && !client.body.isClosed) {
-        await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+        await _closeBody(client.body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
       }
     });
-    final sub = api.postEventStream('ai/assistant/turn/stream',
-        sessionIsCurrent: () => true).listen((_) {});
-    await client.listening.future.timeout(_limit, onTimeout: () => throw TimeoutException('response body listener timed out', _limit));
-    await expectLater(_cancel(sub).timeout(_limit, onTimeout: () => throw TimeoutException('cancel did not complete', _limit)), completes);
+    final sub = api
+        .postEventStream('ai/assistant/turn/stream',
+            sessionIsCurrent: () => true)
+        .listen((_) {});
+    await client.listening.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body listener timed out', _limit));
+    await expectLater(
+        _cancel(sub).timeout(_limit,
+            onTimeout: () =>
+                throw TimeoutException('cancel did not complete', _limit)),
+        completes);
     expect(client.body.isClosed, isFalse,
         reason: 'The producer must still be open when cancel completes');
     expect(client.cancelled.isCompleted, isTrue);
@@ -176,25 +196,38 @@ void main() {
     addTearDown(api.close);
     addTearDown(() async {
       if (client.listening.isCompleted && !client.body.isClosed) {
-        await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+        await _closeBody(client.body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
       }
     });
-    final sub = api.postEventStream('ai/assistant/turn/stream',
-        sessionIsCurrent: () => true).listen((_) {});
-    await client.listening.future.timeout(_limit, onTimeout: () => throw TimeoutException('response body listener timed out', _limit));
-    await expectLater(_cancel(sub).timeout(_limit, onTimeout: () => throw TimeoutException('cancel did not complete', _limit)), throwsA(same(failure)));
+    final sub = api
+        .postEventStream('ai/assistant/turn/stream',
+            sessionIsCurrent: () => true)
+        .listen((_) {});
+    await client.listening.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body listener timed out', _limit));
+    await expectLater(
+        _cancel(sub).timeout(_limit,
+            onTimeout: () =>
+                throw TimeoutException('cancel did not complete', _limit)),
+        throwsA(same(failure)));
     expect(client.cancelled.isCompleted, isTrue);
     expect(client.closes, 1);
   });
 
-  test('active stale listener rejects chunks without another request', () async {
+  test('active stale listener rejects chunks without another request',
+      () async {
     final tokens = DelayedTokens()..result.complete(_tokens());
     final client = _ResponseClient();
     final api = _api(tokens, () => client);
     addTearDown(api.close);
     addTearDown(() async {
       if (client.listening.isCompleted && !client.body.isClosed) {
-        await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+        await _closeBody(client.body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
       }
     });
     var current = true;
@@ -203,26 +236,37 @@ void main() {
     final done = Completer<void>();
     AiService.forTesting(transport: _TraceTransport(ApiClientAiGateway(api)))
         .streamAssistantTurn(
-          conversationHistory: const [],
-          newMessage: 'synthetic',
-          clientLocale: 'en',
-          sessionIsCurrent: () => current,
-        ).listen(chunks.add, onError: (Object e) => errors.add(e),
+      conversationHistory: const [],
+      newMessage: 'synthetic',
+      clientLocale: 'en',
+      sessionIsCurrent: () => current,
+    ).listen(chunks.add,
+            onError: (Object e) => errors.add(e),
             onDone: () => done.complete());
-    await client.listening.future.timeout(_limit, onTimeout: () => throw TimeoutException('response body listener timed out', _limit));
+    await client.listening.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body listener timed out', _limit));
     current = false;
     client.body.add(utf8.encode('data: {"text":"old private"}\n\n'));
-    await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
-    await done.future.timeout(_limit, onTimeout: () => throw TimeoutException('stream done timed out', _limit));
+    await _closeBody(client.body).timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body close timed out', _limit));
+    await done.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('stream done timed out', _limit));
     expect(chunks, isEmpty);
     expect(client.paths, hasLength(1));
     expect(errors, hasLength(1));
-    expect(errors.single, isA<AiStreamingException>()
-        .having((e) => e.code, 'code', 'unauthenticated'));
+    expect(
+        errors.single,
+        isA<AiStreamingException>()
+            .having((e) => e.code, 'code', 'unauthenticated'));
   });
 
-  test('deliberate cancellation does not trip breaker or start fallback', () async {
-    _startTrace('deliberate cancellation does not trip breaker or start fallback');
+  test('deliberate cancellation does not trip breaker or start fallback',
+      () async {
+    _startTrace(
+        'deliberate cancellation does not trip breaker or start fallback');
     final tokens = DelayedTokens()..result.complete(_tokens());
     final clients = <_ResponseClient>[];
     late Completer<_ResponseClient> created;
@@ -237,7 +281,9 @@ void main() {
     addTearDown(() async {
       for (final client in clients) {
         if (client.listening.isCompleted && !client.body.isClosed) {
-          await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+          await _closeBody(client.body).timeout(_limit,
+              onTimeout: () => throw TimeoutException(
+                  'response body close timed out', _limit));
         }
       }
     });
@@ -252,10 +298,18 @@ void main() {
         clientLocale: 'en',
         sessionIsCurrent: () => true,
       ).listen((_) {}, onError: (Object e) => errors.add(e));
-      final client = await created.future.timeout(_limit, onTimeout: () => throw TimeoutException('client creation timed out', _limit));
+      final client = await created.future.timeout(_limit,
+          onTimeout: () =>
+              throw TimeoutException('client creation timed out', _limit));
       expect(clients, hasLength(i + 1));
-      await client.listening.future.timeout(_limit, onTimeout: () => throw TimeoutException('response body listener timed out', _limit));
-      await expectLater(_cancel(sub).timeout(_limit, onTimeout: () => throw TimeoutException('cancel did not complete', _limit)), completes);
+      await client.listening.future.timeout(_limit,
+          onTimeout: () => throw TimeoutException(
+              'response body listener timed out', _limit));
+      await expectLater(
+          _cancel(sub).timeout(_limit,
+              onTimeout: () =>
+                  throw TimeoutException('cancel did not complete', _limit)),
+          completes);
       expect(errors, isEmpty, reason: 'No empty_response on cancellation');
       expect(client.paths, hasLength(1), reason: 'No fallback request');
       expect(client.cancelled.isCompleted, isTrue);
@@ -263,21 +317,30 @@ void main() {
     expect(service.isPaused, isFalse);
   });
 
-  test('stream timeout reports network error and closes request client', () async {
+  test('stream timeout reports network error and closes request client',
+      () async {
     final tokens = DelayedTokens()..result.complete(_tokens());
     final client = _ResponseClient();
     final api = _api(tokens, () => client);
     addTearDown(api.close);
     addTearDown(() async {
       if (client.listening.isCompleted && !client.body.isClosed) {
-        await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+        await _closeBody(client.body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
       }
     });
-    final result = api.postEventStream('ai/chat/stream',
-        timeout: const Duration(milliseconds: 100),
-        sessionIsCurrent: () => true).toList();
-    await expectLater(result.timeout(_limit, onTimeout: () => throw TimeoutException('stream result timed out', _limit)), throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'NETWORK_ERROR')));
+    final result = api
+        .postEventStream('ai/chat/stream',
+            timeout: const Duration(milliseconds: 100),
+            sessionIsCurrent: () => true)
+        .toList();
+    await expectLater(
+        result.timeout(_limit,
+            onTimeout: () =>
+                throw TimeoutException('stream result timed out', _limit)),
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'NETWORK_ERROR')));
     expect(client.closes, 1);
   });
 
@@ -288,28 +351,39 @@ void main() {
     addTearDown(api.close);
     addTearDown(() async {
       if (client.listening.isCompleted && !client.body.isClosed) {
-        await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+        await _closeBody(client.body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
       }
     });
     final chunks = <String>[];
     final first = Completer<void>();
     final done = Completer<void>();
-    final sub = api.postEventStream('ai/chat/stream',
-        sessionIsCurrent: () => true).listen((chunk) {
+    final sub = api
+        .postEventStream('ai/chat/stream', sessionIsCurrent: () => true)
+        .listen((chunk) {
       chunks.add(chunk);
       if (!first.isCompleted) first.complete();
     }, onDone: () => done.complete());
     addTearDown(sub.resume);
-    await client.listening.future.timeout(_limit, onTimeout: () => throw TimeoutException('response body listener timed out', _limit));
+    await client.listening.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body listener timed out', _limit));
     client.body.add(utf8.encode('data: first\n\n'));
-    await first.future.timeout(_limit, onTimeout: () => throw TimeoutException('first chunk timed out', _limit));
+    await first.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('first chunk timed out', _limit));
     sub.pause();
     client.body.add(utf8.encode('data: second\n\n'));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(chunks, ['first']);
     sub.resume();
-    await _closeBody(client.body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
-    await done.future.timeout(_limit, onTimeout: () => throw TimeoutException('stream done timed out', _limit));
+    await _closeBody(client.body).timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('response body close timed out', _limit));
+    await done.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('stream done timed out', _limit));
     expect(chunks, ['first', 'second']);
   });
 
@@ -334,11 +408,16 @@ void main() {
       sessionIsCurrent: () => true,
     ).listen(chunks.add, onError: (Object error) => errors.add(error));
 
-    await tokens.started.future.timeout(_limit, onTimeout: () => throw TimeoutException('credential read started timed out', _limit));
+    await tokens.started.future.timeout(_limit,
+        onTimeout: () => throw TimeoutException(
+            'credential read started timed out', _limit));
     final cancelled = expectLater(_cancel(sub), completes);
-    _trace('credential completer delivered tokens; request count=${httpClient.paths.length}');
+    _trace(
+        'credential completer delivered tokens; request count=${httpClient.paths.length}');
     tokens.result.complete(_tokens());
-    await cancelled.timeout(_limit, onTimeout: () => throw TimeoutException('cancel expectation timed out', _limit));
+    await cancelled.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('cancel expectation timed out', _limit));
     expect(httpClient.paths, isEmpty);
     expect(chunks, isEmpty);
     expect(errors, isEmpty);
@@ -358,10 +437,16 @@ void main() {
         bodyListened = true;
         body.add(utf8.encode('data: {"text":"late private"}\n\n'));
       },
-      onCancel: () { bodyCancelled = true; },
+      onCancel: () {
+        bodyCancelled = true;
+      },
     );
     addTearDown(() async {
-      if (!body.isClosed) await _closeBody(body).timeout(_limit, onTimeout: () => throw TimeoutException('response body close timed out', _limit));
+      if (!body.isClosed) {
+        await _closeBody(body).timeout(_limit,
+            onTimeout: () => throw TimeoutException(
+                'response body close timed out', _limit));
+      }
     });
     final chunks = <String>[];
     final errors = <Object>[];
@@ -373,14 +458,18 @@ void main() {
       clientLocale: 'en',
       sessionIsCurrent: () => true,
     ).listen(chunks.add, onError: (Object e) => errors.add(e));
-    await httpClient.started.future.timeout(_limit, onTimeout: () => throw TimeoutException('request started timed out', _limit));
+    await httpClient.started.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('request started timed out', _limit));
     final cancelled = expectLater(_cancel(sub), completes);
     _trace('delivering late 200; request count=${httpClient.paths.length}');
     httpClient.result.complete(http.StreamedResponse(body.stream, 200,
         headers: const {'content-type': 'text/event-stream'}));
     // Allow late response callbacks to execute before checking observations.
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    await cancelled.timeout(_limit, onTimeout: () => throw TimeoutException('cancel expectation timed out', _limit));
+    await cancelled.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('cancel expectation timed out', _limit));
     expect(httpClient.paths, hasLength(1), reason: 'No retry or fallback');
     expect(chunks, isEmpty);
     expect(errors, isEmpty);
@@ -410,7 +499,9 @@ void main() {
       sessionIsCurrent: () => true,
     ).listen(chunks.add, onError: (Object error) => errors.add(error));
 
-    await httpClient.started.future.timeout(_limit, onTimeout: () => throw TimeoutException('request started timed out', _limit));
+    await httpClient.started.future.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('request started timed out', _limit));
     final cancelled = expectLater(_cancel(sub), completes);
     _trace('delivering late 404; request count=${httpClient.paths.length}');
     httpClient.result.complete(http.StreamedResponse(
@@ -418,7 +509,9 @@ void main() {
       404,
       headers: const {'content-type': 'application/json'},
     ));
-    await cancelled.timeout(_limit, onTimeout: () => throw TimeoutException('cancel expectation timed out', _limit));
+    await cancelled.timeout(_limit,
+        onTimeout: () =>
+            throw TimeoutException('cancel expectation timed out', _limit));
     expect(httpClient.paths, hasLength(1), reason: 'No retry or fallback');
     expect(chunks, isEmpty);
     expect(errors, isEmpty);

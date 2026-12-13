@@ -14,8 +14,7 @@ void main() {
     fail = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-            const MethodChannel(
-                'com.example.lifestyle_mobile/window_security'),
+            const MethodChannel('com.example.lifestyle_mobile/window_security'),
             (call) async {
       if (call.method == 'copySensitive') {
         final args = call.arguments as Map<Object?, Object?>;
@@ -43,8 +42,7 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-            const MethodChannel(
-                'com.example.lifestyle_mobile/window_security'),
+            const MethodChannel('com.example.lifestyle_mobile/window_security'),
             null);
   });
 

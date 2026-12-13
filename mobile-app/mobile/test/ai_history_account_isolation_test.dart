@@ -25,15 +25,15 @@ import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 AppUser user(String id) => AppUser.fromJson({
-  'id': id,
-  'email': '$id@example.test',
-  'displayName': id,
-  'timezone': 'UTC',
-  'locale': 'en',
-  'defaultCurrency': 'USD',
-  'status': 'active',
-  'productEventsEnabled': false,
-});
+      'id': id,
+      'email': '$id@example.test',
+      'displayName': id,
+      'timezone': 'UTC',
+      'locale': 'en',
+      'defaultCurrency': 'USD',
+      'status': 'active',
+      'productEventsEnabled': false,
+    });
 
 class SwitchingAuth extends AuthController {
   int generation = 0;
@@ -140,8 +140,8 @@ class ObservedSessionHttpClient extends http.BaseClient {
   final listening = Completer<void>();
   late final StreamController<List<int>> response =
       StreamController<List<int>>.broadcast(onListen: () {
-        if (!listening.isCompleted) listening.complete();
-      });
+    if (!listening.isCompleted) listening.complete();
+  });
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -167,7 +167,8 @@ class CancellationTraceHttpClient extends http.BaseClient {
     onCancel: () {
       events.add('response onCancel');
       if (failOnCancel) {
-        return Future<void>.error(StateError('synthetic response cancel failure'));
+        return Future<void>.error(
+            StateError('synthetic response cancel failure'));
       }
       return Future<void>.value();
     },
@@ -224,7 +225,8 @@ class RecordingMemory implements AiMemoryClient {
     String id, {
     required AiMemoryKind kind,
     required String content,
-  }) async => AiMemory(id: id, kind: kind, content: content);
+  }) async =>
+      AiMemory(id: id, kind: kind, content: content);
   @override
   Future<void> delete(String id) async {}
   @override
@@ -252,17 +254,19 @@ class DelayedTokens implements SessionBoundTokenStore {
   @override
   Future<void> clear() async {}
   @override
-  Future<void> writeForSession(SessionTokens tokens, bool Function() isCurrent) =>
+  Future<void> writeForSession(
+          SessionTokens tokens, bool Function() isCurrent) =>
       throw UnimplementedError('Not needed by these tests');
   @override
   Future<void> clearForSession(bool Function() isCurrent) =>
       throw UnimplementedError('Not needed by these tests');
   @override
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() isCurrent) =>
+  Future<bool> clearIfMatches(
+          SessionTokens expected, bool Function() isCurrent) =>
       throw UnimplementedError('Not needed by these tests');
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-          bool Function() isCurrent) =>
+  Future<bool> replaceIfMatches(SessionTokens expected,
+          SessionTokens replacement, bool Function() isCurrent) =>
       throw UnimplementedError('Not needed by these tests');
 }
 
@@ -273,6 +277,7 @@ class UnboundTokens implements TokenStore {
     reads++;
     return null;
   }
+
   @override
   Future<void> write(SessionTokens tokens) async {}
   @override
@@ -345,7 +350,8 @@ void main() {
   for (final layer in ['api', 'transport', 'service']) {
     for (final stale in [false, true]) {
       for (final failOnCancel in [false, true]) {
-        test('cancellation layers: $layer stale=$stale cancelError=$failOnCancel',
+        test(
+            'cancellation layers: $layer stale=$stale cancelError=$failOnCancel',
             () async {
           final tokens = DelayedTokens();
           tokens.result.complete(SessionTokens(
@@ -382,7 +388,8 @@ void main() {
               sessionIsCurrent: () => valid,
             );
           } else {
-            source = AiService.forTesting(transport: transport).streamAssistantTurn(
+            source =
+                AiService.forTesting(transport: transport).streamAssistantTurn(
               conversationHistory: const [],
               newMessage: 'synthetic',
               clientLocale: 'en',
@@ -390,8 +397,8 @@ void main() {
             );
           }
           final listenerErrors = <Object>[];
-          final subscription = source.listen((_) {},
-              onError: (Object error, StackTrace stack) {
+          final subscription =
+              source.listen((_) {}, onError: (Object error, StackTrace stack) {
             httpClient.events.add('listener error: $error\n$stack');
             listenerErrors.add(error);
           });
@@ -407,15 +414,19 @@ void main() {
             result.complete((error, stack));
           });
           await Future<void>.delayed(const Duration(milliseconds: 200));
-          httpClient.events.add('cancel completed with response open: ${result.isCompleted}');
+          httpClient.events.add(
+              'cancel completed with response open: ${result.isCompleted}');
           httpClient.events.add('response close requested');
           final closing = httpClient.response.close();
-          debugPrint('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel before close wait\n'
+          debugPrint(
+              'CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel before close wait\n'
               '${httpClient.events.join('\n')}');
-          final (error, stack) = await result.future.timeout(const Duration(seconds: 5));
+          final (error, stack) =
+              await result.future.timeout(const Duration(seconds: 5));
           await closing.timeout(const Duration(seconds: 5));
           httpClient.events.add('response close completed');
-          debugPrint('CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel\n'
+          debugPrint(
+              'CANCELLATION LAYERS $layer stale=$stale cancelError=$failOnCancel\n'
               '${httpClient.events.join('\n')}');
           expect(httpClient.sends, 1);
           expect(listenerErrors, isEmpty);
@@ -427,7 +438,8 @@ void main() {
           }
           if (failOnCancel) {
             expect(error, isA<StateError>(),
-                reason: 'The synthetic cancellation failure must remain visible');
+                reason:
+                    'The synthetic cancellation failure must remain visible');
             expect(stack, isNotNull);
           }
         });
@@ -465,9 +477,11 @@ void main() {
       newMessage: 'synthetic',
       clientLocale: 'en',
       sessionIsCurrent: () => valid,
-    ).listen(chunks.add, onError: (Object error, StackTrace stack) {
-      errors.add(error);
-    }, onDone: () => done.complete());
+    ).listen(chunks.add,
+        onError: (Object error, StackTrace stack) {
+          errors.add(error);
+        },
+        onDone: () => done.complete());
     await httpClient.listening.future.timeout(const Duration(seconds: 5));
     valid = false;
     httpClient.response.add(utf8.encode('data: {"text":"old private"}\n\n'));
@@ -475,12 +489,15 @@ void main() {
     await done.future.timeout(const Duration(seconds: 5));
     expect(chunks, isEmpty);
     expect(errors, hasLength(1));
-    expect(errors.single, isA<AiStreamingException>()
-        .having((error) => error.code, 'code', 'unauthenticated'));
+    expect(
+        errors.single,
+        isA<AiStreamingException>()
+            .having((error) => error.code, 'code', 'unauthenticated'));
     expect(httpClient.sends, 1, reason: 'No new request after the switch');
   });
 
-  test('contract: deliberate cancel after session change completes quietly', () async {
+  test('contract: deliberate cancel after session change completes quietly',
+      () async {
     final tokens = DelayedTokens();
     tokens.result.complete(SessionTokens(
       accessToken: 'synthetic',
@@ -526,7 +543,8 @@ void main() {
     expect(httpClient.sends, 1);
   });
 
-  test('stage 0b: observe cancel before and after fake response closes', () async {
+  test('stage 0b: observe cancel before and after fake response closes',
+      () async {
     final tokens = DelayedTokens();
     tokens.result.complete(SessionTokens(
       accessToken: 'synthetic',
@@ -563,15 +581,19 @@ void main() {
       debugPrint('STAGE 0B cancel success at ${clock.elapsedMilliseconds} ms');
       result.complete((null, null));
     }, onError: (Object error, StackTrace stack) {
-      debugPrint('STAGE 0B cancel error at ${clock.elapsedMilliseconds} ms: $error');
+      debugPrint(
+          'STAGE 0B cancel error at ${clock.elapsedMilliseconds} ms: $error');
       debugPrint(stack.toString());
       result.complete((error, stack));
     });
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    debugPrint('STAGE 0B cancel completed before response close: ${result.isCompleted}');
-    debugPrint('STAGE 0B closing fake response at ${clock.elapsedMilliseconds} ms');
+    debugPrint(
+        'STAGE 0B cancel completed before response close: ${result.isCompleted}');
+    debugPrint(
+        'STAGE 0B closing fake response at ${clock.elapsedMilliseconds} ms');
     final closing = httpClient.response.close();
-    final (error, stack) = await result.future.timeout(const Duration(seconds: 5));
+    final (error, stack) =
+        await result.future.timeout(const Duration(seconds: 5));
     await closing.timeout(const Duration(seconds: 5));
     if (error != null) Error.throwWithStackTrace(error, stack!);
     expect(errors, isEmpty);
@@ -603,17 +625,15 @@ void main() {
     );
     var valid = true;
     final errors = <Object>[];
-    final subscription = service
-        .streamAssistantTurn(
-          conversationHistory: const [],
-          newMessage: 'synthetic',
-          clientLocale: 'en',
-          sessionIsCurrent: () => valid,
-        )
-        .listen((_) {}, onError: (Object error) {
-          debugPrint('DIAGNOSTIC listener onError: $error');
-          errors.add(error);
-        });
+    final subscription = service.streamAssistantTurn(
+      conversationHistory: const [],
+      newMessage: 'synthetic',
+      clientLocale: 'en',
+      sessionIsCurrent: () => valid,
+    ).listen((_) {}, onError: (Object error) {
+      debugPrint('DIAGNOSTIC listener onError: $error');
+      errors.add(error);
+    });
     await gateway.sent.future;
     debugPrint('DIAGNOSTIC request sent');
     valid = false;
@@ -645,14 +665,13 @@ void main() {
       );
       addTearDown(client.close);
       var valid = true;
-      final pending =
-          client
-              .postEventStream(
-                'ai/assistant/turn/stream',
-                body: {'conversation': 'account A history'},
-                sessionIsCurrent: () => valid,
-              )
-              .toList();
+      final pending = client
+          .postEventStream(
+            'ai/assistant/turn/stream',
+            body: {'conversation': 'account A history'},
+            sessionIsCurrent: () => valid,
+          )
+          .toList();
       final rejected = expectLater(
         pending,
         throwsA(
@@ -684,9 +703,12 @@ void main() {
     );
     addTearDown(api.close);
     await expectLater(
-      api.postEventStream('ai/assistant/turn/stream',
-          sessionIsCurrent: () => true).toList(),
-      throwsA(isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
+      api
+          .postEventStream('ai/assistant/turn/stream',
+              sessionIsCurrent: () => true)
+          .toList(),
+      throwsA(
+          isA<ApiException>().having((e) => e.code, 'code', 'SESSION_CHANGED')),
     );
     expect(tokens.reads, 0);
     expect(httpClient.sends, 0);
@@ -694,7 +716,8 @@ void main() {
 
   test('A4: session-bound stream rejects an unguarded gateway', () async {
     final gateway = FallbackGateway(() {});
-    final service = AiService.forTesting(transport: BackendAiTransport(gateway));
+    final service =
+        AiService.forTesting(transport: BackendAiTransport(gateway));
     await expectLater(
       service.streamAssistantTurn(
         conversationHistory: const [],
@@ -726,18 +749,16 @@ void main() {
     addTearDown(api.close);
     final transport = BackendAiTransport(ApiClientAiGateway(api));
     await expectLater(
-      transport
-          .assistantTurnStream(
-            history: const [
-              ChatMessage(role: 'user', text: 'private'),
-              ChatMessage(role: 'model', text: 'reply'),
-            ],
-            message: 'next',
-            clientLocale: 'en',
-            languageName: 'English',
-            sessionIsCurrent: () => valid,
-          )
-          .toList(),
+      transport.assistantTurnStream(
+        history: const [
+          ChatMessage(role: 'user', text: 'private'),
+          ChatMessage(role: 'model', text: 'reply'),
+        ],
+        message: 'next',
+        clientLocale: 'en',
+        languageName: 'English',
+        sessionIsCurrent: () => valid,
+      ).toList(),
       throwsA(isA<AiTransportException>()),
     );
     expect(httpClient.paths, ['ai/assistant/turn/stream']);

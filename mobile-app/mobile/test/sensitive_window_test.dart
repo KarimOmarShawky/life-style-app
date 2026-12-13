@@ -26,23 +26,22 @@ void main() {
       (tester) async {
     Widget surface(Key key) => _Surface(key: key);
     await tester.pumpWidget(MaterialApp(
-      home: Column(children: [surface(const Key('a')), surface(const Key('b'))]),
+      home:
+          Column(children: [surface(const Key('a')), surface(const Key('b'))]),
     ));
     expect(SensitiveWindow.holders, 2);
     expect(
-        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments),
-        [
-          {'secure': true}
-        ]);
+        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments), [
+      {'secure': true}
+    ]);
 
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     expect(SensitiveWindow.holders, 0);
     expect(
-        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments),
-        [
-          {'secure': true},
-          {'secure': false}
-        ]);
+        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments), [
+      {'secure': true},
+      {'secure': false}
+    ]);
   });
 
   test('copySensitive sends text + clear delay; empty never copies', () async {

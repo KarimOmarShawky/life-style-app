@@ -113,27 +113,27 @@ class _SessionPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(authTransitionSignalProvider);
     return ref.watch(authProvider).when(
-            loading: () => const _LoadingPage(),
-            data: (user) {
-              // A transition can begin before the previous AsyncData changes.
-              // Never build account content during that interval.
-              if (user != null &&
-                  ref.read(authProvider.notifier).activeAccount == null) {
-                return const _LoadingPage();
-              }
-              if (user == null) return const AuthScreen();
-              if (root && user.onboardingPending) {
-                return OnboardingScreen(user: user);
-              }
-              return _authenticatedPage(user, path);
-            },
-            error: (error, _) {
-              if (error is StateError) {
-                return _ConfigurationError(message: error.message.toString());
-              }
-              return AuthScreen(errorMessage: _safeMessage(error));
-            },
-          );
+          loading: () => const _LoadingPage(),
+          data: (user) {
+            // A transition can begin before the previous AsyncData changes.
+            // Never build account content during that interval.
+            if (user != null &&
+                ref.read(authProvider.notifier).activeAccount == null) {
+              return const _LoadingPage();
+            }
+            if (user == null) return const AuthScreen();
+            if (root && user.onboardingPending) {
+              return OnboardingScreen(user: user);
+            }
+            return _authenticatedPage(user, path);
+          },
+          error: (error, _) {
+            if (error is StateError) {
+              return _ConfigurationError(message: error.message.toString());
+            }
+            return AuthScreen(errorMessage: _safeMessage(error));
+          },
+        );
   }
 }
 

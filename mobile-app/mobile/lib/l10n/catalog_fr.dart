@@ -580,6 +580,10 @@ const Map<String, String> frCatalog = {
   'shieldEnableBody':
       'Pendant la concentration, Livora peut vous ramener depuis vos applications sélectionnées et garder les notifications de messagerie prises en charge (jamais SMS) dans une boîte temporaire — jamais envoyées à l’IA, effacées en fin de session. Les autorisations sont facultatives et révocables à tout moment.',
   'shieldEnable': 'Activer',
+  'shieldBlockTitle': 'Vous êtes en période de concentration',
+  'shieldBlockBody':
+      'Cette application est bloquée jusqu\'à la fin de votre session de concentration. Les notifications des applications bloquées sont mises en sourdine. Pour terminer la session, ouvrez Livora et annulez-la depuis l\'intérieur.',
+  'shieldBlockBack': 'Retour à la concentration',
   'shieldSelectedAppsTitle': 'Applications sélectionnées',
   'shieldSelectedAppsEmpty':
       'Aucune application sélectionnée pour le moment. Choisissez-les une fois dans l’onglet Concentration ; la même liste est partagée ici.',
@@ -724,8 +728,7 @@ const Map<String, String> frCatalog = {
       'Une semaine fraîche — une petite session est déjà une victoire.',
   'detoxAccessibilityOff':
       'Blocage désactivé : l’accessibilité Livora n’est pas activée dans les réglages Android, les applications choisies s’ouvriront donc normalement. Activez-la puis revenez. Sur Android 13+, si le commutateur est grisé, autorisez d’abord les paramètres restreints pour Livora dans les infos de l’application.',
-  'detoxAccessibilityOn':
-      'Blocage prêt — l’accessibilité Livora est activée.',
+  'detoxAccessibilityOn': 'Blocage prêt — l’accessibilité Livora est activée.',
   'detoxEnableBlocking': 'Activer le blocage',
   'detoxAccessWhyTitle': 'Un seul interrupteur fait fonctionner le blocage',
   'detoxAccessWhyBody':
@@ -930,9 +933,14 @@ const Map<String, String> frCatalog = {
   'aiAgeDeclined':
       'Les fonctions d’IA sont disponibles à partir de 18 ans. Le reste de l’application fonctionne normalement.',
   'sessionChanged': 'Votre session a changé.',
-  'sessionChangedRetry': 'Votre session a changé. Réessayez après vous être connecté.',
-  'invalidProfileResponse': 'Le serveur a renvoyé une réponse de profil invalide.',
-  'invalidExportResponse': 'Le serveur a renvoyé une réponse d\'exportation invalide.',
-  'invalidAuthResponse': 'Le serveur a renvoyé une réponse d\'authentification invalide.',
-  'couldNotConnect': 'Impossible de se connecter à Livora. Vérifiez votre connexion et réessayez.',
+  'sessionChangedRetry':
+      'Votre session a changé. Réessayez après vous être connecté.',
+  'invalidProfileResponse':
+      'Le serveur a renvoyé une réponse de profil invalide.',
+  'invalidExportResponse':
+      'Le serveur a renvoyé une réponse d\'exportation invalide.',
+  'invalidAuthResponse':
+      'Le serveur a renvoyé une réponse d\'authentification invalide.',
+  'couldNotConnect':
+      'Impossible de se connecter à Livora. Vérifiez votre connexion et réessayez.',
 };

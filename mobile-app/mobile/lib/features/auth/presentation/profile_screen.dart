@@ -61,7 +61,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _handleDomainArchive(BuildContext context, String userId) async {
     if (_busyAction) return;
     final session = ref.read(authProvider.notifier).captureSession();
-    if (session == null || session.account != userId || !session.isCurrent) return;
+    if (session == null || session.account != userId || !session.isCurrent) {
+      return;
+    }
     final cancel = ArchiveCancellation();
     _archiveCancel = cancel;
     _archiveUserId = userId;
@@ -75,7 +77,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               cancel: cancel,
               download: (password, cancellation) => ref
                   .read(authRepositoryProvider)
-                  .streamAccountArchive(password, cancellation, session: session)));
+                  .streamAccountArchive(password, cancellation,
+                      session: session)));
     } finally {
       cancel.cancel();
       _archiveCancel = null;

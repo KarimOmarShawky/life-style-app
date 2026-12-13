@@ -93,16 +93,18 @@ void main() {
     addTearDown(api.close);
     final chunks = <String>[];
     final errors = <Object>[];
-    final subscription = api.postEventStream('ai/chat/stream',
-        sessionIsCurrent: () => true).listen(chunks.add,
-        onError: (Object error) => errors.add(error));
+    final subscription = api
+        .postEventStream('ai/chat/stream', sessionIsCurrent: () => true)
+        .listen(chunks.add, onError: (Object error) => errors.add(error));
     await tokens.started.future.timeout(_limit,
-        onTimeout: () => throw TimeoutException('credentials did not start', _limit));
+        onTimeout: () =>
+            throw TimeoutException('credentials did not start', _limit));
     final cancellation = subscription.cancel();
     tokens.result.complete(_tokens());
     await expectLater(
       cancellation.timeout(_limit,
-          onTimeout: () => throw TimeoutException('API cancellation timed out', _limit)),
+          onTimeout: () =>
+              throw TimeoutException('API cancellation timed out', _limit)),
       completes,
     );
     expect(requestClient.paths, isEmpty);
@@ -132,14 +134,15 @@ void main() {
     addTearDown(() async {
       if (!body.isClosed) {
         await body.close().timeout(_limit,
-            onTimeout: () => throw TimeoutException('late body close timed out', _limit));
+            onTimeout: () =>
+                throw TimeoutException('late body close timed out', _limit));
       }
     });
     final chunks = <String>[];
     final errors = <Object>[];
-    final subscription = api.postEventStream('ai/chat/stream',
-        sessionIsCurrent: () => true).listen(chunks.add,
-        onError: (Object error) => errors.add(error));
+    final subscription = api
+        .postEventStream('ai/chat/stream', sessionIsCurrent: () => true)
+        .listen(chunks.add, onError: (Object error) => errors.add(error));
     await requestClient.started.future.timeout(_limit,
         onTimeout: () => throw TimeoutException('send did not start', _limit));
     final cancellation = subscription.cancel();
@@ -147,7 +150,8 @@ void main() {
         headers: const {'content-type': 'text/event-stream'}));
     await expectLater(
       cancellation.timeout(_limit,
-          onTimeout: () => throw TimeoutException('API cancellation timed out', _limit)),
+          onTimeout: () =>
+              throw TimeoutException('API cancellation timed out', _limit)),
       completes,
     );
     expect(requestClient.paths, hasLength(1));
@@ -164,17 +168,20 @@ void main() {
     addTearDown(() async {
       if (!gateway.first.isClosed) {
         await gateway.first.close().timeout(_limit,
-            onTimeout: () => throw TimeoutException('gateway close timed out', _limit));
+            onTimeout: () =>
+                throw TimeoutException('gateway close timed out', _limit));
       }
     });
     final errors = <Object>[];
-    final subscription = _turn(BackendAiTransport(gateway)).listen((_) {},
-        onError: (Object error) => errors.add(error));
+    final subscription = _turn(BackendAiTransport(gateway))
+        .listen((_) {}, onError: (Object error) => errors.add(error));
     await gateway.firstListening.future.timeout(_limit,
-        onTimeout: () => throw TimeoutException('gateway listener timed out', _limit));
+        onTimeout: () =>
+            throw TimeoutException('gateway listener timed out', _limit));
     await expectLater(
       subscription.cancel().timeout(_limit,
-          onTimeout: () => throw TimeoutException('transport cancellation timed out', _limit)),
+          onTimeout: () => throw TimeoutException(
+              'transport cancellation timed out', _limit)),
       completes,
     );
     expect(gateway.first.isClosed, isFalse);
@@ -188,18 +195,21 @@ void main() {
     addTearDown(() async {
       if (!gateway.first.isClosed) {
         await gateway.first.close().timeout(_limit,
-            onTimeout: () => throw TimeoutException('gateway close timed out', _limit));
+            onTimeout: () =>
+                throw TimeoutException('gateway close timed out', _limit));
       }
     });
     final chunks = <String>[];
     final errors = <Object>[];
-    final subscription = _turn(BackendAiTransport(gateway)).listen(chunks.add,
-        onError: (Object error) => errors.add(error));
+    final subscription = _turn(BackendAiTransport(gateway))
+        .listen(chunks.add, onError: (Object error) => errors.add(error));
     await gateway.firstListening.future.timeout(_limit,
-        onTimeout: () => throw TimeoutException('gateway listener timed out', _limit));
+        onTimeout: () =>
+            throw TimeoutException('gateway listener timed out', _limit));
     final cancellation = expectLater(
       subscription.cancel().timeout(_limit,
-          onTimeout: () => throw TimeoutException('transport cancellation timed out', _limit)),
+          onTimeout: () => throw TimeoutException(
+              'transport cancellation timed out', _limit)),
       completes,
     );
     gateway.first.addError(const ApiException(
@@ -208,7 +218,8 @@ void main() {
       message: 'synthetic',
     ));
     await gateway.first.close().timeout(_limit,
-        onTimeout: () => throw TimeoutException('gateway close timed out', _limit));
+        onTimeout: () =>
+            throw TimeoutException('gateway close timed out', _limit));
     await cancellation;
     expect(gateway.paths, ['ai/assistant/turn/stream']);
     expect(chunks, isEmpty);
@@ -220,21 +231,26 @@ void main() {
     addTearDown(() async {
       if (!gateway.first.isClosed) {
         await gateway.first.close().timeout(_limit,
-            onTimeout: () => throw TimeoutException('gateway close timed out', _limit));
+            onTimeout: () =>
+                throw TimeoutException('gateway close timed out', _limit));
       }
     });
     final result = _turn(BackendAiTransport(gateway)).toList();
     await gateway.firstListening.future.timeout(_limit,
-        onTimeout: () => throw TimeoutException('gateway listener timed out', _limit));
+        onTimeout: () =>
+            throw TimeoutException('gateway listener timed out', _limit));
     gateway.first.addError(const ApiException(
       statusCode: 404,
       code: 'NOT_FOUND',
       message: 'synthetic',
     ));
     await gateway.first.close().timeout(_limit,
-        onTimeout: () => throw TimeoutException('gateway close timed out', _limit));
-    expect(await result.timeout(_limit,
-        onTimeout: () => throw TimeoutException('fallback result timed out', _limit)),
+        onTimeout: () =>
+            throw TimeoutException('gateway close timed out', _limit));
+    expect(
+        await result.timeout(_limit,
+            onTimeout: () =>
+                throw TimeoutException('fallback result timed out', _limit)),
         ['fallback']);
     expect(gateway.paths, ['ai/assistant/turn/stream', 'ai/chat/stream']);
   });

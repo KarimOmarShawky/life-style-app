@@ -69,18 +69,24 @@ void main() {
     test('restore fails closed for an unsupported token store', () async {
       final store = _UnsupportedStore();
       var sends = 0;
-      final client = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-          tokenStore: store, httpClient: MockClient((_) async {
-            sends++; return http.Response('', 500);
+      final client = ApiClient(
+          baseUri: Uri.parse('https://api.example.test/api/v1/'),
+          tokenStore: store,
+          httpClient: MockClient((_) async {
+            sends++;
+            return http.Response('', 500);
           }));
       addTearDown(client.close);
-      await expectLater(client.restoreSession(), throwsA(isA<ApiException>()
-          .having((error) => error.code, 'code', 'SESSION_CHANGED')));
+      await expectLater(
+          client.restoreSession(),
+          throwsA(isA<ApiException>()
+              .having((error) => error.code, 'code', 'SESSION_CHANGED')));
       expect(store.reads, 0);
       expect(sends, 0);
     });
 
-    test('bound refresh stops after session changes during credential read', () async {
+    test('bound refresh stops after session changes during credential read',
+        () async {
       final store = _BlockedRefreshReadStore(_tokens('account-a', 'refresh-a'));
       var valid = true;
       var refreshRequests = 0;
@@ -89,16 +95,21 @@ void main() {
         tokenStore: store,
         httpClient: MockClient((request) async {
           if (request.url.path.endsWith('/auth/refresh')) refreshRequests++;
-          return http.Response(jsonEncode({
-            'error': {'code': 'TOKEN_EXPIRED', 'message': 'Expired'}
-          }), 401, headers: {'content-type': 'application/json'});
+          return http.Response(
+              jsonEncode({
+                'error': {'code': 'TOKEN_EXPIRED', 'message': 'Expired'}
+              }),
+              401,
+              headers: {'content-type': 'application/json'});
         }),
       );
       addTearDown(client.close);
-      final request = client.request('POST', 'tasks', body: {'title': 'private'},
-          sessionIsCurrent: () => valid);
-      final rejection = expectLater(request, throwsA(isA<ApiException>()
-          .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+      final request = client.request('POST', 'tasks',
+          body: {'title': 'private'}, sessionIsCurrent: () => valid);
+      final rejection = expectLater(
+          request,
+          throwsA(isA<ApiException>()
+              .having((e) => e.code, 'code', 'SESSION_CHANGED')));
       await store.started.future;
       valid = false;
       store.release.complete();
@@ -107,7 +118,8 @@ void main() {
       expect(store.tokens?.accessToken, 'account-a');
     });
 
-    test('failed refresh cannot clear a newer stored credential pair', () async {
+    test('failed refresh cannot clear a newer stored credential pair',
+        () async {
       final store = MemoryTokenStore(_tokens('account-a', 'refresh-a'));
       final started = Completer<void>();
       final release = Completer<void>();
@@ -120,13 +132,17 @@ void main() {
             await release.future;
             return http.Response('', 503);
           }
-          return http.Response(jsonEncode({'error': {'code': 'TOKEN_EXPIRED'}}),
-              401, headers: {'content-type': 'application/json'});
+          return http.Response(
+              jsonEncode({
+                'error': {'code': 'TOKEN_EXPIRED'}
+              }),
+              401,
+              headers: {'content-type': 'application/json'});
         }),
       );
       addTearDown(client.close);
-      final pending = client.request('POST', 'tasks', body: {'title': 'x'},
-          sessionIsCurrent: () => true);
+      final pending = client.request('POST', 'tasks',
+          body: {'title': 'x'}, sessionIsCurrent: () => true);
       final rejected = expectLater(pending, throwsA(isA<ApiException>()));
       await started.future;
       await store.write(_tokens('account-b', 'refresh-b'));
@@ -618,7 +634,11 @@ class _SseClient extends http.BaseClient {
 class _UnsupportedStore implements TokenStore {
   var reads = 0;
   @override
-  Future<SessionTokens?> read() async { reads++; return null; }
+  Future<SessionTokens?> read() async {
+    reads++;
+    return null;
+  }
+
   @override
   Future<void> write(SessionTokens value) async {}
   @override
@@ -657,17 +677,22 @@ class MemoryTokenStore implements SessionBoundTokenStore {
     _tail = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return operation;
   }
+
   Future<SessionTokens?> readRaw() async => tokens;
   @override
-  Future<SessionTokens?> readForSession(bool Function() valid) => _run(valid, readRaw);
+  Future<SessionTokens?> readForSession(bool Function() valid) =>
+      _run(valid, readRaw);
   @override
   Future<void> writeForSession(SessionTokens value, bool Function() valid) =>
-      _run(valid, () async { tokens = value; });
+      _run(valid, () async {
+        tokens = value;
+      });
   @override
   Future<bool> clearIfMatches(SessionTokens expected, bool Function() valid) =>
       _run(valid, () async {
         final current = tokens;
-        if (current == null || current.accessToken != expected.accessToken ||
+        if (current == null ||
+            current.accessToken != expected.accessToken ||
             current.refreshToken != expected.refreshToken) {
           return false;
         }
@@ -675,11 +700,12 @@ class MemoryTokenStore implements SessionBoundTokenStore {
         return true;
       });
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-          bool Function() valid) =>
+  Future<bool> replaceIfMatches(SessionTokens expected,
+          SessionTokens replacement, bool Function() valid) =>
       _run(valid, () async {
         final current = tokens;
-        if (current == null || current.accessToken != expected.accessToken ||
+        if (current == null ||
+            current.accessToken != expected.accessToken ||
             current.refreshToken != expected.refreshToken) {
           return false;
         }
@@ -687,14 +713,19 @@ class MemoryTokenStore implements SessionBoundTokenStore {
         return true;
       });
   @override
-  Future<void> clearForSession(bool Function() valid) =>
-      _run(valid, () async { tokens = null; });
+  Future<void> clearForSession(bool Function() valid) => _run(valid, () async {
+        tokens = null;
+      });
   @override
   Future<SessionTokens?> read() => _run(null, readRaw);
   @override
-  Future<void> write(SessionTokens value) => _run(null, () async { tokens = value; });
+  Future<void> write(SessionTokens value) => _run(null, () async {
+        tokens = value;
+      });
   @override
-  Future<void> clear() => _run(null, () async { tokens = null; });
+  Future<void> clear() => _run(null, () async {
+        tokens = null;
+      });
 }
 
 SessionTokens _tokens(String accessToken, String refreshToken) => SessionTokens(

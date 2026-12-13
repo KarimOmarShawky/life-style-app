@@ -72,14 +72,14 @@ void main() {
       expect(restored.last.text, 'm${ChatHistoryStore.maxMessages + 24}');
     });
 
-    test('save goes to secure storage, never plaintext preferences',
-        () async {
+    test('save goes to secure storage, never plaintext preferences', () async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatHistoryStore();
-      await store.save('account-a', [const ChatMessage(role: 'user', text: 'hi')]);
+      await store
+          .save('account-a', [const ChatMessage(role: 'user', text: 'hi')]);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(ChatHistoryStore.keyForAccount('account-a')),
-          isNull);
+      expect(
+          prefs.getString(ChatHistoryStore.keyForAccount('account-a')), isNull);
       expect(secureMemory.keys,
           contains(ChatHistoryStore.keyForAccount('account-a')));
     });
@@ -94,8 +94,8 @@ void main() {
       expect(restored, hasLength(1));
       expect(restored.single.text, 'old');
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(ChatHistoryStore.keyForAccount('account-a')),
-          isNull);
+      expect(
+          prefs.getString(ChatHistoryStore.keyForAccount('account-a')), isNull);
       expect(secureMemory.keys,
           contains(ChatHistoryStore.keyForAccount('account-a')));
     });
@@ -108,7 +108,8 @@ void main() {
       final store = ChatHistoryStore();
       expect(await store.load('account-a'), isEmpty);
 
-      await store.save('account-a', [const ChatMessage(role: 'user', text: 'hi')]);
+      await store
+          .save('account-a', [const ChatMessage(role: 'user', text: 'hi')]);
       expect(await store.load('account-a'), hasLength(1));
       await store.clear('account-a');
       expect(await store.load('account-a'), isEmpty);

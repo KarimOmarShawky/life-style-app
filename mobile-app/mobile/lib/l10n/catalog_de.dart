@@ -578,6 +578,10 @@ const Map<String, String> deCatalog = {
   'shieldEnableBody':
       'Während des Fokus kann Livora dich von ausgewählten Apps zurückholen und unterstützte Messaging-Benachrichtigungen (nie SMS) in einem temporären Postfach halten — nie an KI gesendet, am Sitzungsende gelöscht. Berechtigungen sind optional und jederzeit widerrufbar.',
   'shieldEnable': 'Aktivieren',
+  'shieldBlockTitle': 'Du bist in der Fokuszeit',
+  'shieldBlockBody':
+      'Diese App ist blockiert, bis deine Fokussitzung endet. Benachrichtigungen blockierter Apps sind stummgeschaltet. Um die Sitzung zu beenden, öffne Livora und brich sie dort ab.',
+  'shieldBlockBack': 'Zurück zum Fokus',
   'shieldSelectedAppsTitle': 'Ausgewählte Apps',
   'shieldSelectedAppsEmpty':
       'Noch keine Apps ausgewählt. Wähle sie einmal im Fokus-Tab; dieselbe Liste wird hier geteilt.',
@@ -923,9 +927,14 @@ const Map<String, String> deCatalog = {
   'aiAgeDeclined':
       'KI-Funktionen sind ab 18 Jahren verfügbar. Der Rest der App funktioniert wie gewohnt.',
   'sessionChanged': 'Ihre Sitzung hat sich geändert.',
-  'sessionChangedRetry': 'Ihre Sitzung hat sich geändert. Bitte versuchen Sie es nach der Anmeldung erneut.',
-  'invalidProfileResponse': 'Der Server hat eine ungültige Profilantwort zurückgegeben.',
-  'invalidExportResponse': 'Der Server hat eine ungültige Exportantwort zurückgegeben.',
-  'invalidAuthResponse': 'Der Server hat eine ungültige Authentifizierungsantwort zurückgegeben.',
-  'couldNotConnect': 'Verbindung zu Livora fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
+  'sessionChangedRetry':
+      'Ihre Sitzung hat sich geändert. Bitte versuchen Sie es nach der Anmeldung erneut.',
+  'invalidProfileResponse':
+      'Der Server hat eine ungültige Profilantwort zurückgegeben.',
+  'invalidExportResponse':
+      'Der Server hat eine ungültige Exportantwort zurückgegeben.',
+  'invalidAuthResponse':
+      'Der Server hat eine ungültige Authentifizierungsantwort zurückgegeben.',
+  'couldNotConnect':
+      'Verbindung zu Livora fehlgeschlagen. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.',
 };

@@ -10,8 +10,7 @@ import 'package:timezone/timezone.dart' as tz;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel =
-      MethodChannel('dexterous.com/flutter/local_notifications');
+  const channel = MethodChannel('dexterous.com/flutter/local_notifications');
   final calls = <MethodCall>[];
 
   setUp(() async {
@@ -50,8 +49,7 @@ void main() {
     expect(scheduled, hasLength(1));
     final args = scheduled.single.arguments as Map<Object?, Object?>;
     expect(args['id'], osId);
-    expect(args['id'],
-        isNot(namespacedNotificationId(owner.account, osId)));
+    expect(args['id'], isNot(namespacedNotificationId(owner.account, osId)));
   });
 
   test('stale-account alarm is neither cancelled nor snoozed', () async {

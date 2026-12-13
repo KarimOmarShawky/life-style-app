@@ -108,6 +108,10 @@ const FILES_TO_SCAN = [
 const mobileManifest = 'mobile-app/mobile/pubspec.yaml';
 const mobileLock = 'mobile-app/mobile/pubspec.lock';
 const localAudioScreen = 'mobile-app/mobile/lib/features/timer/presentation/focus_timer_screen.dart';
+// Security fix C-16: sign-out clears picked-audio copies from the picker
+// cache. Only the exact import + clearTemporaryFiles() call are approved
+// there; picking files from auth remains forbidden.
+const pickerCacheClearScreen = 'mobile-app/mobile/lib/features/auth/state/auth_provider.dart';
 
 function localPickerLines(relPath, lines) {
   const permitted = new Set();
@@ -165,12 +169,14 @@ export function inspectLocalPickerSource(relPath, content) {
   const calls = [...content.matchAll(/\bFilePicker\s*\.\s*\w+\s*\(/g)];
   const violations = [];
   for (const match of imports) {
-    if (relPath !== localAudioScreen || match[0] !== "import 'package:file_picker/file_picker.dart';") {
+    if (![localAudioScreen, pickerCacheClearScreen].includes(relPath) || match[0] !== "import 'package:file_picker/file_picker.dart';") {
       violations.push({ file: relPath, line: content.slice(0, match.index).split('\n').length, category: 'Unapproved local picker consumer' });
     }
   }
-  if (calls.length && (relPath !== localAudioScreen || calls.length !== 1 ||
-      !/\bFilePicker\.pickFile\(type: FileType\.audio\)/.test(content))) {
+  const approvedCall = relPath === localAudioScreen
+    ? /\bFilePicker\.pickFile\(type: FileType\.audio\)/.test(content)
+    : relPath === pickerCacheClearScreen && /\bFilePicker\.clearTemporaryFiles\(\)/.test(content);
+  if (calls.length && (calls.length !== 1 || !approvedCall)) {
     violations.push({ file: relPath, line: 1, category: 'Only the existing local audio picker call is approved' });
   }
   return violations;

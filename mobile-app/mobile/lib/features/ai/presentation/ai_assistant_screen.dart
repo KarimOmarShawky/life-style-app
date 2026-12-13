@@ -51,8 +51,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   int? _historySession;
   Future<void> _historyTail = Future<void>.value();
 
-  bool _sessionCurrent(String account, int generation) => mounted &&
-      _historyAccount == account && _historySession == generation &&
+  bool _sessionCurrent(String account, int generation) =>
+      mounted &&
+      _historyAccount == account &&
+      _historySession == generation &&
       ref.read(authProvider.notifier).sessionIsCurrent(account, generation);
 
   void _invalidateHistory() {
@@ -117,7 +119,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   Future<AiSettingsSnapshot?> _fetchSettings() async {
     final account = _historyAccount;
     final generation = _historySession;
-    if (account == null || generation == null ||
+    if (account == null ||
+        generation == null ||
         !_sessionCurrent(account, generation)) {
       return null;
     }
@@ -135,8 +138,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   /// has not agreed to the current consent text, then stored on the server.
   /// When the server cannot store it (older server, no connection, owner
   /// SQL not applied) the answer counts for this screen only, as before.
-  Future<bool> _ensureEgressConsent(AppLocalizations l10n,
-      String account, int generation) async {
+  Future<bool> _ensureEgressConsent(
+      AppLocalizations l10n, String account, int generation) async {
     bool valid() => _sessionCurrent(account, generation);
     if (!valid()) return false;
     if (_consentedToEgress) return true;
@@ -193,7 +196,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   Future<void> _saveToMemory(String text) async {
     final account = _historyAccount;
     final generation = _historySession;
-    if (account == null || generation == null ||
+    if (account == null ||
+        generation == null ||
         !_sessionCurrent(account, generation)) {
       return;
     }
@@ -229,7 +233,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   Future<void> _setUseAppData(bool enable) async {
     final account = _historyAccount;
     final generation = _historySession;
-    if (account == null || generation == null ||
+    if (account == null ||
+        generation == null ||
         !_sessionCurrent(account, generation)) {
       return;
     }
@@ -286,7 +291,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
         _messages.addAll(saved);
       } else {
         _messages.add(ChatMessage(
-          role: 'model', text: AppLocalizations.of(context).aiWelcomeMessage));
+            role: 'model',
+            text: AppLocalizations.of(context).aiWelcomeMessage));
       }
       _historyLoaded = true;
     });
@@ -296,12 +302,14 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
   void _persistHistory() {
     final account = _historyAccount;
     final generation = _historySession;
-    if (account == null || generation == null ||
+    if (account == null ||
+        generation == null ||
         !_sessionCurrent(account, generation)) {
       return;
     }
     final snapshot = List<ChatMessage>.of(_messages);
-    _historyTail = _historyTail.then((_) => _historyStore.save(account, snapshot));
+    _historyTail =
+        _historyTail.then((_) => _historyStore.save(account, snapshot));
   }
 
   @override
@@ -329,8 +337,12 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final text = (presetText ?? _textController.text).trim();
     final account = _historyAccount;
     final authGeneration = _historySession;
-    if (text.isEmpty || _isGenerating || !_historyLoaded || account == null ||
-        authGeneration == null || !_sessionCurrent(account, authGeneration)) {
+    if (text.isEmpty ||
+        _isGenerating ||
+        !_historyLoaded ||
+        account == null ||
+        authGeneration == null ||
+        !_sessionCurrent(account, authGeneration)) {
       return;
     }
     bool valid() => _sessionCurrent(account, authGeneration);
@@ -338,7 +350,9 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
     final clientLocale = Localizations.localeOf(context).toLanguageTag();
 
     // Gemini API terms: AI features are for people aged 18 or older (D9).
-    if (!await ensureAiAgeConfirmed(context, ref, sessionIsCurrent: valid)) return;
+    if (!await ensureAiAgeConfirmed(context, ref, sessionIsCurrent: valid)) {
+      return;
+    }
     if (!valid()) return;
 
     if (!await _ensureEgressConsent(l10n, account, authGeneration)) return;
@@ -483,8 +497,10 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
             onPressed: () {
               final account = _historyAccount;
               final generation = _historySession;
-              if (account == null || generation == null ||
-                  !_sessionCurrent(account, generation) || !_historyLoaded) {
+              if (account == null ||
+                  generation == null ||
+                  !_sessionCurrent(account, generation) ||
+                  !_historyLoaded) {
                 return;
               }
               _streamGeneration++;
@@ -499,7 +515,8 @@ class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
                 );
                 _isGenerating = false;
               });
-              _historyTail = _historyTail.then((_) => _historyStore.clear(account));
+              _historyTail =
+                  _historyTail.then((_) => _historyStore.clear(account));
             },
           ),
         ],

@@ -313,8 +313,7 @@ void main() {
         const MethodChannel('com.example.lifestyle_mobile/window_security'),
         (call) async {
       if (call.method == 'copySensitive') {
-        copied =
-            (call.arguments as Map<Object?, Object?>)['text'] as String;
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String;
         return true;
       }
       return null;

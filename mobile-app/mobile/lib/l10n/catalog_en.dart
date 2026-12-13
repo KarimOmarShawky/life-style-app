@@ -895,6 +895,8 @@ const Map<String, String> enCatalog = {
   'sessionChangedRetry': 'Your session changed. Please retry after signing in.',
   'invalidProfileResponse': 'The server returned an invalid profile response.',
   'invalidExportResponse': 'The server returned an invalid export response.',
-  'invalidAuthResponse': 'The server returned an invalid authentication response.',
-  'couldNotConnect': 'Could not connect to Livora. Check your connection and try again.',
+  'invalidAuthResponse':
+      'The server returned an invalid authentication response.',
+  'couldNotConnect':
+      'Could not connect to Livora. Check your connection and try again.',
 };

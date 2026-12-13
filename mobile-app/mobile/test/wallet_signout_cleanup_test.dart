@@ -30,23 +30,31 @@ class _TestTokens implements SessionBoundTokenStore {
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;
   }
+
   @override
   Future<SessionTokens?> read() => _run(null, () async => tokens);
   @override
   Future<SessionTokens?> readForSession(bool Function() valid) =>
       _run(valid, () async => tokens);
   @override
-  Future<void> write(SessionTokens value) => _run(null, () async { tokens = value; });
+  Future<void> write(SessionTokens value) => _run(null, () async {
+        tokens = value;
+      });
   @override
   Future<void> writeForSession(SessionTokens value, bool Function() valid) =>
-      _run(valid, () async { tokens = value; });
+      _run(valid, () async {
+        tokens = value;
+      });
   @override
-  Future<void> clear() => _run(null, () async { tokens = null; });
+  Future<void> clear() => _run(null, () async {
+        tokens = null;
+      });
   @override
   Future<bool> clearIfMatches(SessionTokens expected, bool Function() valid) =>
       _run(valid, () async {
         final current = tokens;
-        if (current == null || current.accessToken != expected.accessToken ||
+        if (current == null ||
+            current.accessToken != expected.accessToken ||
             current.refreshToken != expected.refreshToken) {
           return false;
         }
@@ -54,11 +62,12 @@ class _TestTokens implements SessionBoundTokenStore {
         return true;
       });
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-          bool Function() valid) =>
+  Future<bool> replaceIfMatches(SessionTokens expected,
+          SessionTokens replacement, bool Function() valid) =>
       _run(valid, () async {
         final current = tokens;
-        if (current == null || current.accessToken != expected.accessToken ||
+        if (current == null ||
+            current.accessToken != expected.accessToken ||
             current.refreshToken != expected.refreshToken) {
           return false;
         }
@@ -66,18 +75,21 @@ class _TestTokens implements SessionBoundTokenStore {
         return true;
       });
   @override
-  Future<void> clearForSession(bool Function() valid) =>
-      _run(valid, () async { tokens = null; });
+  Future<void> clearForSession(bool Function() valid) => _run(valid, () async {
+        tokens = null;
+      });
 }
 
 class _EmptyTokens extends _TestTokens {}
 
 class _MemoryTokens extends _TestTokens {
-  _MemoryTokens() : super(SessionTokens(
-    accessToken: 'old-access', refreshToken: 'old-refresh',
-    accessTokenExpiresAt: DateTime.utc(2035),
-    refreshTokenExpiresAt: DateTime.utc(2035),
-  ));
+  _MemoryTokens()
+      : super(SessionTokens(
+          accessToken: 'old-access',
+          refreshToken: 'old-refresh',
+          accessTokenExpiresAt: DateTime.utc(2035),
+          refreshTokenExpiresAt: DateTime.utc(2035),
+        ));
 }
 
 class _RealTransitionRepository extends AuthRepository {
@@ -504,7 +516,8 @@ void main() {
     expect(tokens.tokens?.accessToken, 'new-access');
     expect(auth.activeAccount, _accountB.id);
   });
-  test('failed login queued behind logout cannot leave old credentials', () async {
+  test('failed login queued behind logout cannot leave old credentials',
+      () async {
     FakeSecureStorage().install();
     final tokens = _MemoryTokens();
     final logoutStarted = Completer<void>();
@@ -518,18 +531,24 @@ void main() {
       }
       if (request.url.path.endsWith('/auth/login')) {
         loginCalls++;
-        return http.Response(jsonEncode({
-          'error': {'code': 'INVALID_CREDENTIALS', 'message': 'Invalid'}
-        }), 401, headers: {'content-type': 'application/json'});
+        return http.Response(
+            jsonEncode({
+              'error': {'code': 'INVALID_CREDENTIALS', 'message': 'Invalid'}
+            }),
+            401,
+            headers: {'content-type': 'application/json'});
       }
       throw StateError('unexpected endpoint');
     });
     addTearDown(client.close);
-    final api = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: tokens, httpClient: client);
+    final api = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: tokens,
+        httpClient: client);
     final cleanup = _SlowCleanup();
     final container = ProviderContainer(overrides: [
-      authRepositoryProvider.overrideWithValue(_RealTransitionRepository(api: api, tokens: tokens)),
+      authRepositoryProvider.overrideWithValue(
+          _RealTransitionRepository(api: api, tokens: tokens)),
       retiredDataCleanupProvider.overrideWithValue(cleanup.clear),
       signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
     ]);
@@ -552,23 +571,32 @@ void main() {
     expect(container.read(authProvider).hasError, isTrue);
   });
 
-  test('repeated logout fences older completion and leaves no credentials', () async {
+  test('repeated logout fences older completion and leaves no credentials',
+      () async {
     FakeSecureStorage().install();
     final tokens = _MemoryTokens();
     final started = Completer<void>();
     final release = Completer<void>();
     var requests = 0;
     final client = MockClient((request) async {
-      if (!request.url.path.endsWith('/auth/logout')) throw StateError('unexpected endpoint');
+      if (!request.url.path.endsWith('/auth/logout')) {
+        throw StateError('unexpected endpoint');
+      }
       requests++;
-      if (requests == 1) { started.complete(); await release.future; }
+      if (requests == 1) {
+        started.complete();
+        await release.future;
+      }
       return http.Response('', 204);
     });
     addTearDown(client.close);
-    final api = ApiClient(baseUri: Uri.parse('https://api.example.test/api/v1/'),
-        tokenStore: tokens, httpClient: client);
+    final api = ApiClient(
+        baseUri: Uri.parse('https://api.example.test/api/v1/'),
+        tokenStore: tokens,
+        httpClient: client);
     final container = ProviderContainer(overrides: [
-      authRepositoryProvider.overrideWithValue(_RealTransitionRepository(api: api, tokens: tokens)),
+      authRepositoryProvider.overrideWithValue(
+          _RealTransitionRepository(api: api, tokens: tokens)),
       retiredDataCleanupProvider.overrideWithValue(() async {}),
       signOutAiServiceProvider.overrideWithValue(AiService.forTesting()),
     ]);
@@ -576,8 +604,10 @@ void main() {
     await container.read(authProvider.future);
     final auth = container.read(authProvider.notifier);
     final first = auth.signOut();
-    final rejected = expectLater(first, throwsA(isA<ApiException>()
-        .having((e) => e.code, 'code', 'SESSION_CHANGED')));
+    final rejected = expectLater(
+        first,
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'SESSION_CHANGED')));
     await started.future;
     final second = auth.signOut();
     release.complete();
@@ -587,5 +617,4 @@ void main() {
     expect(tokens.tokens, isNull);
     expect(auth.activeAccount, isNull);
   });
-
 }

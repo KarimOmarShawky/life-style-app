@@ -84,8 +84,10 @@ class _AiMemoryEditorState extends ConsumerState<_AiMemoryEditor> {
   );
   bool _invalid = false;
 
-  bool _validSession() => !_invalid &&
-      ref.read(authProvider.notifier)
+  bool _validSession() =>
+      !_invalid &&
+      ref
+          .read(authProvider.notifier)
           .sessionIsCurrent(widget.account, widget.generation);
 
   void _invalidate() {
@@ -96,7 +98,10 @@ class _AiMemoryEditorState extends ConsumerState<_AiMemoryEditor> {
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final navigator = route?.navigator;
-      if (route != null && route.isActive && navigator != null && navigator.mounted) {
+      if (route != null &&
+          route.isActive &&
+          navigator != null &&
+          navigator.mounted) {
         navigator.removeRoute(route);
       }
     });
@@ -105,7 +110,8 @@ class _AiMemoryEditorState extends ConsumerState<_AiMemoryEditor> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual<int>(authTransitionSignalProvider, (_, __) => _invalidate());
+    ref.listenManual<int>(
+        authTransitionSignalProvider, (_, __) => _invalidate());
     ref.listenManual(authProvider, (_, __) => _invalidate());
     WidgetsBinding.instance.addPostFrameCallback((_) => _invalidate());
   }
@@ -173,7 +179,8 @@ class _AiMemoryEditorState extends ConsumerState<_AiMemoryEditor> {
               ? null
               : () {
                   if (_validSession()) {
-                    Navigator.pop(context, AiMemoryDraft(kind: _kind, content: text));
+                    Navigator.pop(
+                        context, AiMemoryDraft(kind: _kind, content: text));
                   } else {
                     _invalidate();
                   }

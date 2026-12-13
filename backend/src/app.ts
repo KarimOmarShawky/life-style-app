@@ -59,7 +59,7 @@ import { createSearchRouter } from './features/search/search.routes.js';
 import { createProductEventsRouter } from './features/product-events/product-events.routes.js';
 import { createNotificationPreferencesRouter } from './features/notifications/notification-preferences.routes.js';
 import { createSessionsRouter } from './features/sessions/sessions.routes.js';
-import { buildContainer, type AppContainer } from './container.js';
+import { buildContainer, type ContainerOverrides } from './container.js';
 
 /** Per-IP flood guard; per-account limits are the primary control (CGNAT). */
 export const GLOBAL_IP_LIMIT_PER_MINUTE = 6000;
@@ -74,7 +74,7 @@ export const GLOBAL_IP_LIMIT_PER_MINUTE = 6000;
 export const GLOBAL_IP_BURST_LIMIT_PER_10_SECONDS = 1200;
 export const GLOBAL_IP_SUSTAINED_LIMIT_PER_10_MINUTES = 18000;
 
-export function createApp(containerOverrides?: Partial<AppContainer>): Express {
+export function createApp(containerOverrides?: ContainerOverrides): Express {
   const env = getEnv();
   // Ensure container is initialized
   const container = buildContainer(containerOverrides);

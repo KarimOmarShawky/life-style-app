@@ -170,6 +170,15 @@ class AppLocalizations {
   String get confirmNewPassword => _s('confirmNewPassword');
   String get passwordResetSuccess => _s('passwordResetSuccess');
   String get passwordsDoNotMatch => _s('passwordsDoNotMatch');
+  String get checkEmailTitle => _s('checkEmailTitle');
+  String checkEmailBody(String email) => _f('checkEmailBody', {'email': email});
+  String get verificationToken => _s('verificationToken');
+  String get enterVerificationTokenPrompt => _s('enterVerificationTokenPrompt');
+  String get checkEmailChoosePassword => _s('checkEmailChoosePassword');
+  String get verifyAndSignIn => _s('verifyAndSignIn');
+  String get resendVerificationEmail => _s('resendVerificationEmail');
+  String get verificationEmailResent => _s('verificationEmailResent');
+  String get backToSignIn => _s('backToSignIn');
   String get selectAll => _s('selectAll');
   String get deleteSelected => _s('deleteSelected');
   String get deleteSelectedConfirm => _s('deleteSelectedConfirm');

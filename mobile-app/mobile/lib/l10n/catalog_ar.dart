@@ -85,6 +85,17 @@ const Map<String, String> arCatalog = {
   'confirmNewPassword': 'تأكيد كلمة المرور الجديدة',
   'passwordResetSuccess': 'تم تغيير كلمة المرور بنجاح! يمكنك تسجيل الدخول الآن',
   'passwordsDoNotMatch': 'كلمتا المرور غير متطابقتين',
+  'checkEmailTitle': 'تحقق من بريدك الإلكتروني',
+  'checkEmailBody':
+      'أرسلنا رمز تحقق إلى {email}. الصقه بالأسفل واختر كلمة المرور لحسابك.',
+  'verificationToken': 'رمز التحقق',
+  'enterVerificationTokenPrompt': 'الصق الرمز من البريد الإلكتروني.',
+  'checkEmailChoosePassword': 'اختر كلمة مرور حسابك',
+  'verifyAndSignIn': 'تحقق وسجّل الدخول',
+  'resendVerificationEmail': 'إعادة إرسال بريد التحقق',
+  'verificationEmailResent':
+      'إذا كان لهذا العنوان حساب بانتظار التحقق، فسيصلك بريد جديد.',
+  'backToSignIn': 'العودة لتسجيل الدخول',
   'selectAll': 'تحديد الكل',
   'deleteSelected': 'حذف المحدد',
   'deleteSelectedConfirm': 'هل أنت متأكد من حذف العناصر المحددة؟',

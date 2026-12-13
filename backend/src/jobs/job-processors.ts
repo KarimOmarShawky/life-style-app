@@ -123,6 +123,8 @@ export interface PurgeStore {
   purgeSoftDeleted(cutoff: Date): Promise<number>;
   /** Hard-deletes accounts whose pending_deletion grace window expired at or before now. */
   purgeExpiredAccounts?(now: Date): Promise<number>;
+  /** Hard-deletes expired email-verification tokens. Returns rows removed. */
+  purgeExpiredEmailVerificationTokens?(now: Date): Promise<number>;
 }
 
 export interface SessionRetentionStore {
@@ -474,7 +476,13 @@ export async function processPurge(
   const cutoff = new Date(now.getTime() - retentionDays * 86_400_000);
   const softDeleted = await store.purgeSoftDeleted(cutoff);
   const expiredAccounts = store.purgeExpiredAccounts ? await store.purgeExpiredAccounts(now) : 0;
-  return { purged: softDeleted + expiredAccounts };
+  // Expired verification tokens are dead weight (one row per pending
+  // account, 24h life): the nightly maintenance purge removes them so
+  // they do not accumulate for accounts that never confirm.
+  const expiredTokens = store.purgeExpiredEmailVerificationTokens
+    ? await store.purgeExpiredEmailVerificationTokens(now)
+    : 0;
+  return { purged: softDeleted + expiredAccounts + expiredTokens };
 }
 
 /**

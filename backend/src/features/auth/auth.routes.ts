@@ -141,6 +141,19 @@ export function createAuthRouter(options: {
     }
   };
 
+  // Register mail cap: registration can trigger a verification mail
+  // (verification-first mode), so it shares the resend endpoint's
+  // per-account bucket — register + resend together can mail one
+  // address at most 5 times per hour, however the calls are mixed.
+  // Keyed by the supplied address string, existence or not.
+  const registerAccountMailLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 5,
+    windowSeconds: 3600,
+    keyGenerator: (req) => accountRateLimitKey('email-verify-resend:account', req.body?.email),
+    ...degraded
+  });
+
   // Logout: 30 requests / 60s by IP (was: global limit only). Logout revokes
   // sessions, so it must not be an unthrottled session-killing oracle for
   // anyone holding a leaked token fragment.
@@ -263,7 +276,7 @@ export function createAuthRouter(options: {
   };
 
   // Route declarations
-  router.post('/register', registerLimiter, controller.register);
+  router.post('/register', registerLimiter, registerAccountMailLimiter, controller.register);
   router.post(
     '/login',
     loginIpLimiter,

@@ -2,9 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:lifestyle_mobile/config/app_config.dart';
-import 'package:lifestyle_mobile/data/api_client.dart';
-import 'package:lifestyle_mobile/data/token_store.dart';
 import 'package:lifestyle_mobile/features/ai/data/ai_transport.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 
@@ -42,9 +39,11 @@ class AiService {
   static final AiService instance = AiService._();
 
   /// Binds the app-wide backend gateway once at startup (core providers).
-  /// Until bound, a lazily built gateway over the app's own session storage
-  /// is used so feature code never has to thread clients through.
-  static void bindGateway(AiBackendGateway gateway) {
+  /// Until bound the service is unavailable (G4): it must never construct
+  /// its own ApiClient/token store, which would bypass the app client's
+  /// session generation fences and rotation lineage. Passing null unbinds
+  /// (tests, provider disposal).
+  static void bindGateway(AiBackendGateway? gateway) {
     _boundGateway = gateway;
     // Drop any transport built over a previous gateway (e.g. a recreated
     // ApiClient after provider disposal) so the new binding takes effect.
@@ -72,13 +71,10 @@ class AiService {
     if (injected != null) return injected;
     final existing = _defaultTransport;
     if (existing != null) return existing;
-    final gateway = _boundGateway ??
-        ApiClientAiGateway(
-          ApiClient(
-            baseUri: AppConfig.apiBaseUri,
-            tokenStore: SecureTokenStore(),
-          ),
-        );
+    final gateway = _boundGateway;
+    // Unbound: report unavailable instead of building a fallback client
+    // over raw session storage (G4). Not cached, so a later bind works.
+    if (gateway == null) return const _UnavailableTransport();
     return _defaultTransport = BackendAiTransport(gateway);
   }
 

@@ -124,7 +124,9 @@ class SecureTokenStore implements SessionBoundTokenStore {
           iOptions: const IOSOptions(
             accessibility: KeychainAccessibility.first_unlock_this_device,
           ),
-          aOptions: const AndroidOptions(),
+          // Match the constructor options on every write (G8): a per-call
+          // AndroidOptions() would silently drop resetOnError for this write.
+          aOptions: const AndroidOptions(resetOnError: true),
         );
         _check(valid);
       });
@@ -160,7 +162,7 @@ class SecureTokenStore implements SessionBoundTokenStore {
             iOptions: const IOSOptions(
               accessibility: KeychainAccessibility.first_unlock_this_device,
             ),
-            aOptions: const AndroidOptions(),
+            aOptions: const AndroidOptions(resetOnError: true),
           );
         }
         _check(valid);

@@ -10,6 +10,7 @@ class AppUser {
     this.deletionScheduledFor,
     this.productEventsEnabled,
     this.onboardingPending = false,
+    this.emailVerified = false,
   });
 
   final String id;
@@ -30,6 +31,11 @@ class AppUser {
   /// existing installs never see onboarding by accident.
   final bool onboardingPending;
 
+  /// Server-reported `emailVerified`. Missing/non-bool means unverified
+  /// (fail closed): older servers that do not send the field must not be
+  /// treated as having verified the address.
+  final bool emailVerified;
+
   bool get isPendingDeletion => status == 'pending_deletion';
 
   /// Same account with first-run onboarding treated as finished.
@@ -43,6 +49,7 @@ class AppUser {
         status: status,
         deletionScheduledFor: deletionScheduledFor,
         productEventsEnabled: productEventsEnabled,
+        emailVerified: emailVerified,
       );
 
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
@@ -59,6 +66,7 @@ class AppUser {
             : null,
         onboardingPending: json.containsKey('onboardingCompletedAt') &&
             json['onboardingCompletedAt'] == null,
+        emailVerified: json['emailVerified'] == true,
       );
 }
 

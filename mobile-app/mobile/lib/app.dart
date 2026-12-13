@@ -10,6 +10,7 @@ import 'package:lifestyle_mobile/data/api_client.dart';
 import 'package:lifestyle_mobile/data/settings_provider.dart';
 import 'package:lifestyle_mobile/features/auth/data/user_model.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/auth_screen.dart';
+import 'package:lifestyle_mobile/features/auth/presentation/check_email_screen.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/profile_screen.dart';
 import 'package:lifestyle_mobile/features/home/presentation/home_shell.dart';
 import 'package:lifestyle_mobile/features/onboarding/onboarding_screen.dart';
@@ -112,6 +113,8 @@ class _SessionPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(authTransitionSignalProvider);
+    final pendingVerificationEmail =
+        ref.watch(pendingVerificationEmailProvider);
     return ref.watch(authProvider).when(
           loading: () => const _LoadingPage(),
           data: (user) {
@@ -121,7 +124,15 @@ class _SessionPage extends ConsumerWidget {
                 ref.read(authProvider.notifier).activeAccount == null) {
               return const _LoadingPage();
             }
-            if (user == null) return const AuthScreen();
+            if (user == null) {
+              // Verification-first registration / unverified login: the
+              // check-email screen owns the signed-out root until the
+              // token is confirmed or the user goes back to sign-in.
+              if (pendingVerificationEmail != null) {
+                return CheckEmailScreen(email: pendingVerificationEmail);
+              }
+              return const AuthScreen();
+            }
             if (root && user.onboardingPending) {
               return OnboardingScreen(user: user);
             }

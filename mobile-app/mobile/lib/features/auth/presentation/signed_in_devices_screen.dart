@@ -22,7 +22,8 @@ class SignedInDevicesScreen extends ConsumerStatefulWidget {
       _SignedInDevicesScreenState();
 }
 
-class _SignedInDevicesScreenState extends ConsumerState<SignedInDevicesScreen> with SensitiveWindowMixin {
+class _SignedInDevicesScreenState extends ConsumerState<SignedInDevicesScreen>
+    with SensitiveWindowMixin {
   late Future<SignedInDevices> _devices;
   String? _busyId;
 

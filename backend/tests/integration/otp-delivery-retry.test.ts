@@ -103,8 +103,10 @@ describe('durable reset delivery retries with real Redis', () => {
       sendReminderEmail: vi.fn(async () => {})
     };
     const processor = new PasswordResetProcessor(repo, new RedisOtpStore(client), sender, audit);
+    // R3-H1: raw Redis errors are deliberately wrapped in a generic 503
+    // (they can embed connection URLs/passwords); behavior is unchanged.
     await expect(processor.process(email, { recordId: firstId, attempt: 1 })).rejects.toThrow(
-      'before Redis write'
+      'Password reset temporarily unavailable'
     );
     expect(await redis.exists(`pwreset-cd:${userId}`)).toBe(0);
     expect(sender.sendPasswordResetEmail).not.toHaveBeenCalled();
@@ -225,7 +227,7 @@ describe('durable reset delivery retries with real Redis', () => {
         recordId: firstId,
         attempt: 2
       })
-    ).rejects.toThrow('retry Redis unavailable');
+    ).rejects.toThrow('Password reset temporarily unavailable');
     expect(await redis.exists(`pwreset-preissue:${userId}`)).toBe(0);
     await expect(processor.process(email, { recordId: firstId, attempt: 3 })).rejects.toMatchObject(
       { code: 'PASSWORD_RESET_SUPPRESSED' }

@@ -27,7 +27,8 @@ class AiAssistantScreen extends ConsumerStatefulWidget {
   ConsumerState<AiAssistantScreen> createState() => _AiAssistantScreenState();
 }
 
-class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> with SensitiveWindowMixin {
+class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen>
+    with SensitiveWindowMixin {
   final _messages = <ChatMessage>[];
 
   final _textController = TextEditingController();

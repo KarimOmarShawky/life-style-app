@@ -340,7 +340,12 @@ describe('Auth Flow Integration Tests', () => {
         newPassword: 'FrankNewPassword789!'
       });
 
-    expect(changeRes.status).toBe(204);
+    // G6: change-password rotates the current session's refresh token
+    // and returns the fresh pair (200, no longer 204).
+    expect(changeRes.status).toBe(200);
+    expect(changeRes.body.data.accessToken).toBeDefined();
+    expect(changeRes.body.data.refreshToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(changeRes.body.data.refreshToken).not.toBe(regRes.body.data.tokens.refreshToken);
 
     // 4. Session 1 should still be valid
     const session1Check = await request(app)
@@ -375,7 +380,7 @@ describe('Auth Flow Integration Tests', () => {
         .post('/api/v1/auth/change-password')
         .set('Authorization', `Bearer ${accessToken}`)
         .send({ currentPassword: current, newPassword: next });
-      expect(res.status).toBe(204);
+      expect(res.status).toBe(200);
       current = next;
     }
 

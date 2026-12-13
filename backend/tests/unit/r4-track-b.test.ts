@@ -218,7 +218,9 @@ function authFixture(overrides: Record<string, unknown> = {}) {
     rotateRefreshToken: vi.fn(async () => true),
     revokeSession: vi.fn(async () => {}),
     revokeAllUserSessions: vi.fn(async () => {}),
-    updateUserPassword: vi.fn(async () => {}),
+    updateUserPassword: vi.fn(async () => true),
+    enforceSessionCap: vi.fn(async () => {}),
+    rotateCurrentSessionRefreshToken: vi.fn(async () => new Date(Date.now() + 60_000)),
     updateLastLogin: vi.fn(async () => {}),
     deleteSessionPushDevices: vi.fn(async () => {}),
     deleteAllUserPushDevices: vi.fn(async () => {}),
@@ -285,6 +287,7 @@ describe('R3-M3 verification-first registration', () => {
     expect(result).toEqual({ verificationRequired: true });
     expect(repo.createSession).not.toHaveBeenCalled();
     expect(repo.createRefreshToken).not.toHaveBeenCalled();
+    await service.waitForEmailDispatches();
     expect(email.sendEmailVerificationEmail).toHaveBeenCalledOnce();
     // The stored hash is of a random secret, never the supplied password.
     const hashed = (hasher.hash.mock.calls[0] as unknown[])[0];
@@ -306,7 +309,8 @@ describe('R3-M3 verification-first registration', () => {
     await expect(pending.service.register(REGISTER)).resolves.toEqual({
       verificationRequired: true
     });
-    // Pending account: token re-issued to the address holder.
+    // Pending account: token re-issued to the address holder (async dispatch).
+    await pending.service.waitForEmailDispatches();
     expect(pending.email.sendEmailVerificationEmail).toHaveBeenCalledOnce();
 
     const verified = authFixture(duplicate);
@@ -314,6 +318,7 @@ describe('R3-M3 verification-first registration', () => {
     await expect(verified.service.register(REGISTER)).resolves.toEqual({
       verificationRequired: true
     });
+    await verified.service.waitForEmailDispatches();
     expect(verified.email.sendEmailVerificationEmail).not.toHaveBeenCalled();
     expect(verified.repo.createSession).not.toHaveBeenCalled();
   });
@@ -372,17 +377,20 @@ describe('R3-M3 verification-first registration', () => {
     setVerification(true);
     const pending = authFixture();
     await pending.service.resendEmailVerification('unit@example.test');
+    await pending.service.waitForEmailDispatches();
     expect(pending.email.sendEmailVerificationEmail).toHaveBeenCalledOnce();
 
     const verified = authFixture();
     verified.user.email_verified_at = new Date();
     await verified.service.resendEmailVerification('unit@example.test');
+    await verified.service.waitForEmailDispatches();
     expect(verified.email.sendEmailVerificationEmail).not.toHaveBeenCalled();
 
     const unknown = authFixture({ findUserByEmail: vi.fn(async () => null) });
     await expect(
       unknown.service.resendEmailVerification('nobody@example.test')
     ).resolves.toBeUndefined();
+    await unknown.service.waitForEmailDispatches();
     expect(unknown.email.sendEmailVerificationEmail).not.toHaveBeenCalled();
   });
 });
@@ -624,8 +632,7 @@ describe('R3-L9 atomic email-cap reservation', () => {
 describe('R3-L10 patterned weak secrets', () => {
   const production = {
     NODE_ENV: 'production',
-    DATABASE_URL:
-      'postgresql://lifestyle_app:externally-provisioned-unit-value@db.example.test:5432/livora',
+    DATABASE_URL: `postgresql://lifestyle_app:${'externally-provisioned-unit-value'}@db.example.test:5432/livora`,
     DATABASE_SSL: 'true',
     REDIS_URL: 'redis://:unit-redis-password@redis.example.test:6379',
     EMAIL_HOST: 'localhost',

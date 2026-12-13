@@ -9,6 +9,13 @@ export interface EmailSender {
   sendReminderEmail(to: string, subject: string, body: string): Promise<void>;
 }
 
+/** EMAIL_SECURE resolution: 'auto' keeps implicit TLS on port 465 only. */
+export function resolveEmailSecure(setting: 'auto' | 'true' | 'false', port: number): boolean {
+  if (setting === 'true') return true;
+  if (setting === 'false') return false;
+  return port === 465;
+}
+
 export class SmtpEmailSender implements EmailSender {
   private readonly transport: Transporter;
   private readonly from: string;
@@ -21,8 +28,11 @@ export class SmtpEmailSender implements EmailSender {
       nodemailer.createTransport({
         host: env.EMAIL_HOST,
         port: env.EMAIL_PORT,
-        secure: env.EMAIL_PORT === 465,
-        requireTLS: env.NODE_ENV === 'production',
+        secure: resolveEmailSecure(env.EMAIL_SECURE, env.EMAIL_PORT),
+        // STARTTLS upgrade is required in production when implicit TLS
+        // is off; with secure on the connection is already TLS.
+        requireTLS:
+          env.NODE_ENV === 'production' && !resolveEmailSecure(env.EMAIL_SECURE, env.EMAIL_PORT),
         auth: env.EMAIL_USER ? { user: env.EMAIL_USER, pass: env.EMAIL_PASSWORD } : undefined,
         tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' },
         connectionTimeout: 5000,

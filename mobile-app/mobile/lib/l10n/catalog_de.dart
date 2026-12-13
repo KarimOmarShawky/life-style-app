@@ -90,6 +90,17 @@ const Map<String, String> deCatalog = {
   'passwordResetSuccess':
       'Passwort erfolgreich zurückgesetzt! Du kannst dich jetzt anmelden',
   'passwordsDoNotMatch': 'Passwörter stimmen nicht überein',
+  'checkEmailTitle': 'Prüfe dein Postfach',
+  'checkEmailBody':
+      'Wir haben ein Verifizierungstoken an {email} gesendet. Füge es unten ein und wähle das Passwort für dein Konto.',
+  'verificationToken': 'Verifizierungstoken',
+  'enterVerificationTokenPrompt': 'Füge das Token aus der E-Mail ein.',
+  'checkEmailChoosePassword': 'Wähle dein Kontopasswort',
+  'verifyAndSignIn': 'Verifizieren und anmelden',
+  'resendVerificationEmail': 'Verifizierungs-E-Mail erneut senden',
+  'verificationEmailResent':
+      'Falls diese Adresse ein Konto hat, das auf Verifizierung wartet, ist eine neue E-Mail unterwegs.',
+  'backToSignIn': 'Zurück zur Anmeldung',
   'selectAll': 'Alle auswählen',
   'deleteSelected': 'Auswahl löschen',
   'deleteSelectedConfirm':

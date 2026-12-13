@@ -15,7 +15,7 @@ import {
   PgTransactionRunner,
   type TransactionRunner
 } from './infrastructure/database/postgres/transaction-runner.js';
-import { getRedisClient, getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
+import { getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
 import {
   RedisRateLimiter,
   MemoryRateLimiter,
@@ -153,7 +153,11 @@ export interface AppContainer {
   pgPool: pg.Pool;
   db: Kysely<DatabaseSchema>;
   transactionRunner: TransactionRunner<DatabaseSchema>;
-  redis: Redis;
+  // No container.redis (F1): the unbounded shared client
+  // (maxRetriesPerRequest: null, offline queue) must never be handed
+  // to request-path code. Request-path Redis goes through the
+  // fail-fast client wired into rateLimiter/otpStore below; BullMQ
+  // workers build their own connection in worker.ts.
   rateLimiter: RateLimiter;
   passwordHasher: PasswordHasher;
   tokenService: TokenService;
@@ -214,7 +218,13 @@ export interface AppContainer {
 
 let containerInstance: AppContainer | null = null;
 
-export function buildContainer(overrides?: Partial<AppContainer>): AppContainer {
+/**
+ * Test seam: an injected Redis is honored for the rate limiter / OTP
+ * store, but it is not exposed on the built container (F1).
+ */
+export type ContainerOverrides = Partial<AppContainer> & { redis?: Redis };
+
+export function buildContainer(overrides?: ContainerOverrides): AppContainer {
   if (containerInstance && !overrides) {
     return containerInstance;
   }
@@ -224,7 +234,6 @@ export function buildContainer(overrides?: Partial<AppContainer>): AppContainer 
   const pgPool = overrides?.pgPool ?? getPgPool();
   const db = overrides?.db ?? getKyselyDb();
   const transactionRunner = overrides?.transactionRunner ?? new PgTransactionRunner(db);
-  const redis = overrides?.redis ?? getRedisClient();
 
   // Request-path Redis callers (limiter, OTP) get the fail-fast client:
   // the shared client keeps BullMQ's unbounded-retry/offline-queue
@@ -451,7 +460,6 @@ export function buildContainer(overrides?: Partial<AppContainer>): AppContainer 
     pgPool,
     db,
     transactionRunner,
-    redis,
     rateLimiter,
     passwordHasher,
     tokenService,

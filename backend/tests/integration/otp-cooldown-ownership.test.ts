@@ -214,9 +214,11 @@ describe('owned reset cooldown on real Redis', () => {
     };
     const audit = { log: vi.fn(async () => {}) };
     const failed = new PasswordResetProcessor(repo, new RedisOtpStore(client), sender, audit);
+    // R3-H1: raw Redis errors are deliberately wrapped in a generic 503
+    // (they can embed connection URLs/passwords); behavior is unchanged.
     await expect(
       failed.process('user@example.com', { recordId: 'first', attempt: 1 })
-    ).rejects.toThrow('lost Redis response');
+    ).rejects.toThrow('Password reset temporarily unavailable');
     expect(sender.sendPasswordResetEmail).not.toHaveBeenCalled();
     expect(await redis.exists(`pwreset-cd:${userId}`)).toBe(0);
     const healthy = new PasswordResetProcessor(repo, new RedisOtpStore(redis), sender, audit);

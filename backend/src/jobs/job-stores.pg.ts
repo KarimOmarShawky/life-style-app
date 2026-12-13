@@ -506,6 +506,13 @@ export class PgPurgeStore implements PurgeStore {
   public async purgeExpiredAccounts(now: Date): Promise<number> {
     return new PgUsersRepository(getPgPool()).purgeExpiredAccounts(now);
   }
+
+  public async purgeExpiredEmailVerificationTokens(now: Date): Promise<number> {
+    const result = await sql<{ user_id: string }>`
+      DELETE FROM email_verification_tokens WHERE expires_at <= ${now} RETURNING user_id
+    `.execute(this.db);
+    return result.rows.length;
+  }
 }
 
 /**

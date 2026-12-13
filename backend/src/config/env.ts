@@ -13,7 +13,10 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const baseEnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // No default (F2): a deployment that forgets NODE_ENV must fail fast
+  // instead of silently running with development semantics (example
+  // secrets accepted, no DATABASE_SSL floor, dev mail defaults).
+  NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().positive().default(3000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().default(0),
@@ -80,10 +83,13 @@ const baseEnvSchema = z.object({
   // { verificationRequired: true } register response and the
   // confirm-with-newPassword step; existing unverified accounts would
   // otherwise be locked out at their next login.
+  // Strict boolean: only the literals 'true'/'false' parse. A typo such
+  // as 'yes', 'TRUE' or '1' must fail startup, never silently mean off
+  // (or on) for a gate that locks accounts out.
   REQUIRE_EMAIL_VERIFICATION: z
-    .string()
-    .transform((val) => val === 'true' || val === '1')
-    .default(false),
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
 
   // Password Reset OTP Security (HMAC key >= 32 characters)
   OTP_HMAC_SECRET: z
@@ -91,9 +97,20 @@ const baseEnvSchema = z.object({
     .min(32, { message: 'OTP_HMAC_SECRET must be at least 32 characters long' }),
 
   // Email Infrastructure (Development default: Mailpit SMTP port 1025)
-  EMAIL_HOST: z.string().default('localhost'),
+  EMAIL_HOST: z.string().trim().min(1).default('localhost'),
   EMAIL_PORT: z.coerce.number().int().positive().default(1025),
-  EMAIL_USER: z.string().optional().default(''),
+  // Implicit TLS (SMTPS) selection: 'auto' = on iff EMAIL_PORT is 465
+  // (the historical behaviour); 'true'/'false' force it for relays on
+  // non-standard ports. STARTTLS upgrade in production is separate
+  // (requireTLS in the sender) and applies when secure is off.
+  EMAIL_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
+  EMAIL_USER: z
+    .string()
+    .optional()
+    .default('')
+    .transform((val) => val.trim()),
+  // Not trimmed: a password may legitimately contain spaces. Only its
+  // emptiness (after trim) is checked in the refinements below.
   EMAIL_PASSWORD: z.string().optional().default(''),
   EMAIL_FROM: z.string().email().default('no-reply@lifestyle.app'),
 
@@ -155,8 +172,64 @@ const baseEnvSchema = z.object({
     .default(true)
 });
 
+/** Hosts that only ever deliver to a local capture sink (Mailpit etc.). */
+export function isLocalMailHost(host: string): boolean {
+  const normalized = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  return (
+    ['localhost', '127.0.0.1', '::1', 'mailpit'].includes(normalized) ||
+    normalized.endsWith('.localhost')
+  );
+}
+
+/**
+ * Why the configured SMTP cannot serve REQUIRE_EMAIL_VERIFICATION, or
+ * null when it can. Verification-first registration makes mail delivery
+ * load-bearing: with a capture sink (localhost/Mailpit) or no
+ * credentials, every new account would be permanently locked out, so
+ * production refuses to start and development warns loudly.
+ */
+export function emailVerificationSmtpProblem(env: {
+  REQUIRE_EMAIL_VERIFICATION: boolean;
+  EMAIL_HOST: string;
+  EMAIL_USER: string;
+  EMAIL_PASSWORD: string;
+}): string | null {
+  if (!env.REQUIRE_EMAIL_VERIFICATION) return null;
+  if (isLocalMailHost(env.EMAIL_HOST)) {
+    return `EMAIL_HOST "${env.EMAIL_HOST}" is a local capture sink (localhost/Mailpit); verification mail would never reach users`;
+  }
+  if (!env.EMAIL_USER || !env.EMAIL_PASSWORD.trim()) {
+    return 'EMAIL_USER and EMAIL_PASSWORD are required when REQUIRE_EMAIL_VERIFICATION=true';
+  }
+  return null;
+}
+
 const envSchema = baseEnvSchema.superRefine((env, context) => {
+  // Both-or-neither SMTP credentials, in every environment: exactly one
+  // set is always a misconfiguration (the sender would try AUTH with an
+  // empty half, or silently send unauthenticated).
+  if (Boolean(env.EMAIL_USER) !== Boolean(env.EMAIL_PASSWORD.trim())) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_USER'],
+      message: 'EMAIL_USER and EMAIL_PASSWORD must be set together (both or neither)'
+    });
+  }
+
   if (env.NODE_ENV !== 'production') return;
+
+  const smtpProblem = emailVerificationSmtpProblem(env);
+  if (smtpProblem) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['REQUIRE_EMAIL_VERIFICATION'],
+      message: `REQUIRE_EMAIL_VERIFICATION=true requires real SMTP in production: ${smtpProblem}`
+    });
+  }
 
   if (!env.DATABASE_SSL) {
     context.addIssue({
@@ -295,7 +368,7 @@ const envSchema = baseEnvSchema.superRefine((env, context) => {
     });
   }
   const emailLocal = ['localhost', '127.0.0.1', '::1'].includes(env.EMAIL_HOST);
-  if (!emailLocal && (!env.EMAIL_USER || !env.EMAIL_PASSWORD)) {
+  if (!emailLocal && (!env.EMAIL_USER || !env.EMAIL_PASSWORD.trim())) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['EMAIL_USER'],
@@ -438,6 +511,17 @@ export function validateEnv(customSource?: Record<string, string | undefined>): 
   }
 
   parsedEnv = result.data;
+
+  // Verification gate without real SMTP: production already failed
+  // validation above; development/test keep running (Mailpit capture is
+  // the local workflow) but say plainly that no mail reaches users.
+  const smtpProblem = emailVerificationSmtpProblem(parsedEnv);
+  if (smtpProblem && parsedEnv.NODE_ENV !== 'production') {
+    console.warn(
+      `⚠️  REQUIRE_EMAIL_VERIFICATION=true but ${smtpProblem}. ` +
+        'This is only acceptable for local development; production startup will refuse this configuration.'
+    );
+  }
 
   // AUD-16: behind a reverse proxy every IP-keyed rate limit collapses to the
   // proxy address unless the proxy hop count is trusted. Warn (not fail) in

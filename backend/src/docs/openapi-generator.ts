@@ -243,7 +243,7 @@ paths:
       summary: Change Password
       security:
         - BearerAuth: []
-      description: Changes password using existing password; revokes all other sessions.
+      description: Changes password using existing password; revokes all other sessions and rotates the current session's refresh token, returning the fresh token pair the client must store instead of the old one.
       requestBody:
         required: true
         content:
@@ -251,8 +251,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
-        '204':
-          description: Password updated successfully
+        '200':
+          description: Password updated; body carries the rotated access/refresh token pair for the current session
   /users/me:
     get:
       summary: Get Profile

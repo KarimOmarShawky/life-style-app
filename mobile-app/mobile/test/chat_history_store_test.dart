@@ -100,6 +100,49 @@ void main() {
           contains(ChatHistoryStore.keyForAccount('account-a')));
     });
 
+    test('scrubLegacyPlaintext sweeps all accounts and the unscoped key',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        ChatHistoryStore.storageKey: '[{"role":"user","text":"x"}]',
+        ChatHistoryStore.keyForAccount('account-a'):
+            '[{"role":"user","text":"a-old"}]',
+        ChatHistoryStore.keyForAccount('account-b'):
+            '[{"role":"user","text":"b-old"}]',
+        'unrelated.key': 'keep-me',
+      });
+      final store = ChatHistoryStore();
+      await store.scrubLegacyPlaintext();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(ChatHistoryStore.storageKey), isNull);
+      expect(
+          prefs.getString(ChatHistoryStore.keyForAccount('account-a')), isNull);
+      expect(
+          prefs.getString(ChatHistoryStore.keyForAccount('account-b')), isNull);
+      expect(prefs.getString('unrelated.key'), 'keep-me');
+      // Both accounts' histories were migrated, not deleted.
+      expect((await store.load('account-a')).single.text, 'a-old');
+      expect((await store.load('account-b')).single.text, 'b-old');
+    });
+
+    test('load re-scrubs plaintext residual beside a secure copy', () async {
+      // Crash between secure-write and prefs-remove (R3-L7).
+      SharedPreferences.setMockInitialValues({
+        ChatHistoryStore.keyForAccount('account-a'):
+            '[{"role":"user","text":"plaintext"}]',
+      });
+      final store = ChatHistoryStore();
+      await store
+          .save('account-a', [const ChatMessage(role: 'user', text: 'secure')]);
+      // Simulate the residual reappearing (crash window).
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(ChatHistoryStore.keyForAccount('account-a'),
+          '[{"role":"user","text":"plaintext"}]');
+      final restored = await store.load('account-a');
+      expect(restored.single.text, 'secure');
+      expect(
+          prefs.getString(ChatHistoryStore.keyForAccount('account-a')), isNull);
+    });
+
     test('corrupt data restores as empty and clear removes everything',
         () async {
       SharedPreferences.setMockInitialValues({

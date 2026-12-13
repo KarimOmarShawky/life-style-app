@@ -22,9 +22,8 @@ import type { HabitDto, HabitCheckinDto, HabitRow } from './habits.types.js';
 import type { RecurrenceRow } from '../recurring-tasks/recurring-tasks.types.js';
 import { toHabitDto, toHabitCheckinDto } from './habits.dto.js';
 import {
-  getScheduledDates,
   isScheduledDate,
-  computeStreaks,
+  computeStreaksForRule,
   computeTodayProgress,
   type DailyHabitStatus,
   type TodayProgressResult
@@ -67,15 +66,13 @@ export class HabitsService {
       startDate: startDateStr
     };
 
-    const scheduledDates = getScheduledDates(scheduleRule, userToday);
-
-    const checkinsMap = new Map<string, 'done' | 'skipped'>();
-    for (const c of checkins) {
-      const dStr = formatDateOnly(c.checkin_date)!;
-      checkinsMap.set(dStr, c.status);
-    }
-
-    return computeStreaks(scheduledDates, checkinsMap, userToday);
+    // Integer day-number path (R3-M5): no per-read materialization of
+    // up to 3665 date strings per habit.
+    return computeStreaksForRule(
+      scheduleRule,
+      checkins.map((c) => ({ date: formatDateOnly(c.checkin_date)!, status: c.status })),
+      userToday
+    );
   }
 
   async createHabit(

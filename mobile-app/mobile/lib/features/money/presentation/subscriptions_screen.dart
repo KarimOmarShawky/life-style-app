@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 import 'package:lifestyle_mobile/core/widgets/owned_dialog.dart';
 import 'package:lifestyle_mobile/features/money/data/subscription_reminders.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
@@ -16,7 +17,9 @@ class SubscriptionsScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final subsAsync = ref.watch(subscriptionsProvider);
 
-    return Scaffold(
+    // Money data: no screenshots/recents thumbnails (R3-L8).
+    return SensitiveWindowGuard(
+      child: Scaffold(
       appBar: AppBar(
         title: Text(l10n.subscriptionsTitle),
       ),
@@ -148,6 +151,7 @@ class SubscriptionsScreen extends ConsumerWidget {
         onPressed: () => _showAddSubscription(context, ref),
         icon: const Icon(Icons.add),
         label: Text(l10n.addSubscription),
+      ),
       ),
     );
   }

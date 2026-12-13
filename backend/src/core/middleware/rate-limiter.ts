@@ -32,6 +32,24 @@ export interface RateLimitResult {
 
 export interface RateLimiter {
   consume(key: string, limit: number, windowSeconds: number): Promise<RateLimitResult>;
+  /**
+   * Optional (R3-M2): give back one previously consumed unit, e.g. when a
+   * later quota in a chain rejects or the downstream provider call fails
+   * before producing output, so the attempt does not burn the daily
+   * budget. Best effort and floored at zero; a window that already rolled
+   * over simply absorbs the decrement (bounded by the number of refunds).
+   */
+  refund?(key: string): Promise<void>;
+  /**
+   * Optional (R3-L5): read the current count without consuming, for
+   * failure-only caps that record a unit only after a failed attempt.
+   * `unavailable: true` mirrors consume's degraded signal.
+   */
+  peek?(
+    key: string,
+    limit: number,
+    windowSeconds: number
+  ): Promise<{ count: number; resetSeconds: number; unavailable?: boolean }>;
 }
 
 /**
@@ -118,6 +136,57 @@ export class RedisRateLimiter implements RateLimiter {
       if (timer) clearTimeout(timer);
     }
   }
+
+  public async refund(key: string): Promise<void> {
+    try {
+      const evalPromise = this.redis.eval(
+        `local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+         if count > 0 then return redis.call('DECR', KEYS[1]) end
+         return 0`,
+        1,
+        `ratelimit:${hashRateLimitKey(key)}`
+      );
+      evalPromise.catch(() => undefined);
+      await Promise.race([
+        evalPromise,
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('Rate limiter deadline')), this.deadlineMs).unref?.();
+        })
+      ]);
+    } catch {
+      // Best effort: a lost refund only over-counts one unit until expiry.
+      logger.warn('Redis rate limiter refund unavailable', { backend: 'redis' });
+    }
+  }
+
+  public async peek(
+    key: string,
+    _limit: number,
+    windowSeconds: number
+  ): Promise<{ count: number; resetSeconds: number; unavailable?: boolean }> {
+    try {
+      const evalPromise = this.redis.eval(
+        `return {tonumber(redis.call('GET', KEYS[1]) or '0'), redis.call('TTL', KEYS[1])}`,
+        1,
+        `ratelimit:${hashRateLimitKey(key)}`
+      );
+      evalPromise.catch(() => undefined);
+      const result: unknown = await Promise.race([
+        evalPromise,
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('Rate limiter deadline')), this.deadlineMs).unref?.();
+        })
+      ]);
+      if (!Array.isArray(result) || result.length !== 2) throw new Error('Invalid peek response');
+      const count = Number(result[0]);
+      const ttl = Number(result[1]);
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid peek counters');
+      return { count, resetSeconds: ttl > 0 ? ttl : windowSeconds };
+    } catch {
+      logger.warn('Redis rate limiter unavailable', { backend: 'redis' });
+      return { count: 0, resetSeconds: windowSeconds, unavailable: true };
+    }
+  }
 }
 
 /** Bounded process-local limiter. Used as the degraded-mode fallback and in tests. */
@@ -178,6 +247,25 @@ export class MemoryRateLimiter implements RateLimiter {
     };
   }
 
+  public async refund(key: string): Promise<void> {
+    const entry = this.store.get(hashRateLimitKey(key));
+    if (entry && Date.now() < entry.expiresAt && entry.count > 0) entry.count -= 1;
+  }
+
+  public async peek(
+    key: string,
+    _limit: number,
+    windowSeconds: number
+  ): Promise<{ count: number; resetSeconds: number; unavailable?: boolean }> {
+    const now = Date.now();
+    const entry = this.store.get(hashRateLimitKey(key));
+    if (!entry || now >= entry.expiresAt) return { count: 0, resetSeconds: windowSeconds };
+    return {
+      count: entry.count,
+      resetSeconds: Math.max(1, Math.ceil((entry.expiresAt - now) / 1000))
+    };
+  }
+
   public clear(): void {
     this.store.clear();
   }
@@ -217,6 +305,28 @@ export class BoundedFallbackRateLimiter implements RateLimiter {
       unavailable: true
     };
   }
+
+  public async refund(key: string): Promise<void> {
+    // Floored at zero in both stores; refunding both is safe because only
+    // one of them counted the unit.
+    await this.primary.refund?.(key);
+    await this.fallback.refund?.(key);
+  }
+
+  public async peek(
+    key: string,
+    limit: number,
+    windowSeconds: number
+  ): Promise<{ count: number; resetSeconds: number; unavailable?: boolean }> {
+    const primary = await this.primary.peek?.(key, limit, windowSeconds);
+    if (primary && !primary.unavailable) return primary;
+    const fallback = await this.fallback.peek?.(key, this.fallbackLimitFor(limit), windowSeconds);
+    return {
+      count: fallback?.count ?? 0,
+      resetSeconds: fallback?.resetSeconds ?? windowSeconds,
+      unavailable: true
+    };
+  }
 }
 
 /**
@@ -253,6 +363,95 @@ export interface RateLimitOptions {
   fallbackLimiter?: RateLimiter | undefined;
   /** Optional override for the degraded quota (defaults to one third). */
   fallbackLimit?: number | undefined;
+}
+
+/**
+ * One quota decision under the bounded-fallback policy, for callers that
+ * chain several quotas and must roll earlier ones back when a later one
+ * rejects (R3-M2) or record failures only (R3-L5). `degraded` says which
+ * store counted the unit so refunds/recordings go to the same store.
+ */
+export interface QuotaDecision {
+  result: RateLimitResult;
+  degraded: boolean;
+  /** Bounded-fallback was requested without a fallback limiter. */
+  misconfigured?: boolean;
+}
+
+export async function consumeQuota(options: {
+  limiter: RateLimiter;
+  fallbackLimiter?: RateLimiter | undefined;
+  limit: number;
+  windowSeconds: number;
+  key: string;
+  path?: string;
+}): Promise<QuotaDecision> {
+  const primary = await options.limiter.consume(options.key, options.limit, options.windowSeconds);
+  if (!primary.unavailable) return { result: primary, degraded: false };
+  if (!options.fallbackLimiter) return { result: primary, degraded: false, misconfigured: true };
+  const fallbackLimit = defaultFallbackLimit(options.limit);
+  const result = await options.fallbackLimiter.consume(
+    options.key,
+    fallbackLimit,
+    options.windowSeconds
+  );
+  logger.warn('Rate limit degraded to bounded local fallback', {
+    path: options.path,
+    backend: 'memory',
+    fallbackLimit
+  });
+  return { result, degraded: true };
+}
+
+export async function refundQuota(options: {
+  limiter: RateLimiter;
+  fallbackLimiter?: RateLimiter | undefined;
+  key: string;
+  degraded: boolean;
+}): Promise<void> {
+  const store = options.degraded ? options.fallbackLimiter : options.limiter;
+  await store?.refund?.(options.key).catch(() => undefined);
+}
+
+/** Current count under bounded-fallback; `limit` is the effective cap. */
+export async function peekQuota(options: {
+  limiter: RateLimiter;
+  fallbackLimiter?: RateLimiter | undefined;
+  limit: number;
+  windowSeconds: number;
+  key: string;
+}): Promise<{ count: number; resetSeconds: number; degraded: boolean; limit: number }> {
+  const primary = await options.limiter.peek?.(options.key, options.limit, options.windowSeconds);
+  if (primary && !primary.unavailable) {
+    return {
+      count: primary.count,
+      resetSeconds: primary.resetSeconds,
+      degraded: false,
+      limit: options.limit
+    };
+  }
+  if (!options.fallbackLimiter) {
+    // No peek capability and no fallback: report the cap as reached so
+    // failure-only callers fail closed rather than silently uncapped.
+    return {
+      count: options.limit,
+      resetSeconds: options.windowSeconds,
+      degraded: true,
+      limit: options.limit
+    };
+  }
+  const fallbackLimit = defaultFallbackLimit(options.limit);
+  const fallback = await options.fallbackLimiter.peek?.(
+    options.key,
+    fallbackLimit,
+    options.windowSeconds
+  );
+  return {
+    count: fallback?.count ?? fallbackLimit,
+    resetSeconds: fallback?.resetSeconds ?? options.windowSeconds,
+    degraded: true,
+    limit: fallbackLimit
+  };
 }
 
 export function createRateLimitMiddleware(options: RateLimitOptions) {

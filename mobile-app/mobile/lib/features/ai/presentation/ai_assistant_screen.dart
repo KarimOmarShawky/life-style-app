@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,7 +27,7 @@ class AiAssistantScreen extends ConsumerStatefulWidget {
   ConsumerState<AiAssistantScreen> createState() => _AiAssistantScreenState();
 }
 
-class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> {
+class _AiAssistantScreenState extends ConsumerState<AiAssistantScreen> with SensitiveWindowMixin {
   final _messages = <ChatMessage>[];
 
   final _textController = TextEditingController();

@@ -14,15 +14,44 @@ import type {
   CreateHabitDbInput,
   UpdateHabitDbInput
 } from './habits.repository.js';
-import type { HabitRow, HabitCheckinRow, HabitStatus, HabitCheckinStatus } from './habits.types.js';
+import {
+  MAX_HABITS_PER_USER,
+  type HabitRow,
+  type HabitCheckinRow,
+  type HabitStatus,
+  type HabitCheckinStatus
+} from './habits.types.js';
+import { AppError } from '../../core/errors/app-error.js';
 
 export class PgHabitsRepository implements HabitsRepository {
   constructor(private readonly db: Kysely<DatabaseSchema>) {}
+
+  /**
+   * Serialize habit create/restore per user and enforce the cap
+   * (R3-M5). The advisory xact lock makes count-then-insert atomic
+   * against concurrent creates for the same account.
+   */
+  private async assertHabitCap(trx: Kysely<DatabaseSchema>, userId: string): Promise<void> {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${'habits-cap:' + userId}))`.execute(trx);
+    const row = await trx
+      .selectFrom('habits')
+      .select((eb) => eb.fn.countAll<number>().as('count'))
+      .where('user_id', '=', userId)
+      .where('deleted_at', 'is', null)
+      .executeTakeFirst();
+    if (Number(row?.count ?? 0) >= MAX_HABITS_PER_USER) {
+      throw AppError.conflict(
+        'QUOTA_EXCEEDED',
+        `You can keep at most ${MAX_HABITS_PER_USER} habits. Delete some to add new ones.`
+      );
+    }
+  }
 
   async createWithRecurrence(
     input: CreateHabitDbInput
   ): Promise<{ habit: HabitRow; recurrence: RecurrenceRow }> {
     return await this.db.transaction().execute(async (trx) => {
+      await this.assertHabitCap(trx, input.userId);
       const habit = await trx
         .insertInto('habits')
         .values({
@@ -204,21 +233,33 @@ export class PgHabitsRepository implements HabitsRepository {
   async restore(userId: string, id: string, maxAgeDays = 30): Promise<HabitRow | null> {
     const cutoff = new Date(Date.now() - maxAgeDays * 24 * 60 * 60 * 1000);
 
-    const result = await this.db
-      .updateTable('habits')
-      .set({
-        deleted_at: null,
-        updated_at: new Date(),
-        version: sql<number>`version + 1`
-      })
-      .where('id', '=', id)
-      .where('user_id', '=', userId)
-      .where('deleted_at', 'is not', null)
-      .where('deleted_at', '>=', cutoff)
-      .returningAll()
-      .executeTakeFirst();
+    return await this.db.transaction().execute(async (trx) => {
+      const restorable = await trx
+        .selectFrom('habits')
+        .select(['id'])
+        .where('id', '=', id)
+        .where('user_id', '=', userId)
+        .where('deleted_at', 'is not', null)
+        .where('deleted_at', '>=', cutoff)
+        .executeTakeFirst();
+      if (!restorable) return null;
+      await this.assertHabitCap(trx, userId);
+      const result = await trx
+        .updateTable('habits')
+        .set({
+          deleted_at: null,
+          updated_at: new Date(),
+          version: sql<number>`version + 1`
+        })
+        .where('id', '=', id)
+        .where('user_id', '=', userId)
+        .where('deleted_at', 'is not', null)
+        .where('deleted_at', '>=', cutoff)
+        .returningAll()
+        .executeTakeFirst();
 
-    return (result as unknown as HabitRow) ?? null;
+      return (result as unknown as HabitRow) ?? null;
+    });
   }
 
   async list(
@@ -249,7 +290,7 @@ export class PgHabitsRepository implements HabitsRepository {
     query = query.orderBy('created_at', 'desc').orderBy('id', 'desc');
 
     if (cursor !== undefined) {
-      const { id, createdAt } = decodeCreatedAtCursor(cursor);
+      const { id, createdAt } = decodeCreatedAtCursor(cursor, { userId, endpoint: 'habits' });
       const cursorInstant = sql<Date>`${createdAt}::timestamptz`;
       query = query.where((eb) =>
         eb.or([
@@ -289,7 +330,10 @@ export class PgHabitsRepository implements HabitsRepository {
         id: lastItem.id,
         createdAt: lastItem.created_at_cursor
       };
-      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'), {
+        userId,
+        endpoint: 'habits'
+      });
     }
 
     const paired = items

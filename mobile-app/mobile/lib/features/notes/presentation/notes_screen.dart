@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lifestyle_mobile/features/notes/data/note_model.dart';
 import 'package:lifestyle_mobile/features/notes/state/notes_provider.dart';
@@ -13,7 +14,7 @@ class NotesScreen extends ConsumerStatefulWidget {
   ConsumerState<NotesScreen> createState() => _NotesScreenState();
 }
 
-class _NotesScreenState extends ConsumerState<NotesScreen> {
+class _NotesScreenState extends ConsumerState<NotesScreen> with SensitiveWindowMixin {
   final Set<String> _selectedNoteIds = {};
   bool get _isSelectionMode => _selectedNoteIds.isNotEmpty;
 

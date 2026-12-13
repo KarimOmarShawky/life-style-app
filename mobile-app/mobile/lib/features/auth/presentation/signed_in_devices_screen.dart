@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lifestyle_mobile/data/api_client.dart';
 import 'package:lifestyle_mobile/features/auth/data/sessions_client.dart';
@@ -21,7 +22,7 @@ class SignedInDevicesScreen extends ConsumerStatefulWidget {
       _SignedInDevicesScreenState();
 }
 
-class _SignedInDevicesScreenState extends ConsumerState<SignedInDevicesScreen> {
+class _SignedInDevicesScreenState extends ConsumerState<SignedInDevicesScreen> with SensitiveWindowMixin {
   late Future<SignedInDevices> _devices;
   String? _busyId;
 

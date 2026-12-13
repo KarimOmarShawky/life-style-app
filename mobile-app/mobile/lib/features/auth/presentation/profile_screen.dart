@@ -1,4 +1,5 @@
 import 'package:lifestyle_mobile/core/archive/archive_cancellation.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/account_archive_dialog.dart';
 import 'dart:convert';
 
@@ -47,7 +48,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen> with SensitiveWindowMixin {
   bool _busyAction = false;
   ArchiveCancellation? _archiveCancel;
   String? _archiveUserId;

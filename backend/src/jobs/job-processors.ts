@@ -91,6 +91,21 @@ export interface PushPolicyStore {
   markSuppressed(id: string, at: Date, attemptCount: number): Promise<void>;
   /** Email reminders already sent to the user in [from, to). Optional for older stores. */
   countSentEmails?(userId: string, from: Date, to: Date): Promise<number>;
+  /**
+   * Atomically reserve one of the account's daily email slots for this
+   * claimed reminder (R3-L9): false when the day cap is already reached
+   * counting sent mail plus other workers' live reservations. The
+   * reservation is released by markRetry/markFailed/markDeferred. When
+   * present it replaces the racy read-count-then-send check.
+   */
+  reserveEmailSend?(
+    reminderId: string,
+    userId: string,
+    from: Date,
+    to: Date,
+    cap: number,
+    now: Date
+  ): Promise<boolean>;
 }
 
 export interface RecurringGenerationStore {
@@ -192,23 +207,34 @@ export async function processReminderDispatch(
           continue;
         }
         const tickCount = emailsSentThisTick.get(reminder.userId) ?? 0;
-        let todayCount = emailsSentToday.get(reminder.userId);
-        if (todayCount === undefined) {
-          const dayStart = new Date(now);
-          dayStart.setUTCHours(0, 0, 0, 0);
-          todayCount = pushPolicy.countSentEmails
-            ? await pushPolicy.countSentEmails(
-                reminder.userId,
-                dayStart,
-                new Date(dayStart.getTime() + 24 * 60 * 60 * 1000)
-              )
-            : 0;
-          emailsSentToday.set(reminder.userId, todayCount);
+        const dayStart = new Date(now);
+        dayStart.setUTCHours(0, 0, 0, 0);
+        const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+        let overDailyCap: boolean;
+        if (pushPolicy.reserveEmailSend) {
+          // Atomic reservation (R3-L9): parallel workers cannot each
+          // read the same day count and overshoot the cap.
+          overDailyCap =
+            tickCount < MAX_EMAILS_PER_ACCOUNT_PER_TICK &&
+            !(await pushPolicy.reserveEmailSend(
+              reminder.id,
+              reminder.userId,
+              dayStart,
+              dayEnd,
+              MAX_EMAILS_PER_ACCOUNT_PER_DAY,
+              now
+            ));
+        } else {
+          let todayCount = emailsSentToday.get(reminder.userId);
+          if (todayCount === undefined) {
+            todayCount = pushPolicy.countSentEmails
+              ? await pushPolicy.countSentEmails(reminder.userId, dayStart, dayEnd)
+              : 0;
+            emailsSentToday.set(reminder.userId, todayCount);
+          }
+          overDailyCap = todayCount + tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_DAY;
         }
-        if (
-          tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_TICK ||
-          todayCount + tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_DAY
-        ) {
+        if (tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_TICK || overDailyCap) {
           await pushPolicy.markDeferred(
             reminder.id,
             new Date(now.getTime() + 60 * 60_000),

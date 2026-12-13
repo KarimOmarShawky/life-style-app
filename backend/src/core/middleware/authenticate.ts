@@ -36,11 +36,22 @@ const PENDING_DELETION_EXEMPT_ENDPOINTS = [
   { method: 'POST', path: '/api/v1/users/me/export/archive' }
 ];
 
+// Requests already authenticated by this middleware in this process.
+// app.ts authenticates idempotency-scoped POSTs before replay (R3-M1) and
+// each feature router then runs authenticate again; the second pass must
+// not repeat the token+session database work. A WeakSet (not req.user
+// presence) marks success, so a req.user preset by other code can never
+// skip verification.
+const authenticatedRequests = new WeakSet<Request>();
+
 export function createAuthenticateMiddleware(
   tokenService: TokenService,
   sessionValidator: SessionValidator
 ) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    if (authenticatedRequests.has(req) && req.user) {
+      return next();
+    }
     try {
       // 1. Read Authorization header
       const authHeader = req.headers.authorization;
@@ -100,6 +111,7 @@ export function createAuthenticateMiddleware(
       // 6. Context hydration
       req.user = user;
       req.sessionId = session.sessionId;
+      authenticatedRequests.add(req);
 
       const currentStore = requestContextStore.getStore();
       if (currentStore) {

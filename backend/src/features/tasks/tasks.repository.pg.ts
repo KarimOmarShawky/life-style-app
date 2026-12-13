@@ -321,7 +321,7 @@ export class PgTasksRepository implements TasksRepository {
     // issued for. A malformed or sort-mismatched cursor is rejected (400) rather
     // than ignored, because ignoring it silently replays the first page.
     if (filter.cursor) {
-      const cursor = decodeTaskCursor(filter.cursor, sortField, orderDirection);
+      const cursor = decodeTaskCursor(filter.cursor, sortField, orderDirection, userId);
       query = query.where(keysetPredicate(sortField, orderDirection, cursor.value, cursor.id));
     }
 
@@ -334,13 +334,16 @@ export class PgTasksRepository implements TasksRepository {
     // cursor, then cast the returned tasks to the domain row type.
     const lastRaw = items.length > 0 ? items[items.length - 1] : undefined;
     if (hasMore && lastRaw) {
-      nextCursor = encodeTaskCursor({
-        v: 2,
-        sort: sortField,
-        order: orderDirection,
-        value: cursorValueFor(lastRaw, sortField),
-        id: lastRaw.id
-      });
+      nextCursor = encodeTaskCursor(
+        {
+          v: 2,
+          sort: sortField,
+          order: orderDirection,
+          value: cursorValueFor(lastRaw, sortField),
+          id: lastRaw.id
+        },
+        userId
+      );
     }
 
     return {

@@ -27,6 +27,11 @@ export class AiController {
       const result = await this.aiService.chat(input, { userLocale: user.locale });
       res.status(200).json(result);
     } catch (err) {
+      // Provider failure before any output: daily quota is refunded (R3-M2).
+      if (!(err instanceof AppError)) {
+        res.locals.aiProviderFailed = true;
+        await res.locals.aiRefundDaily?.();
+      }
       next(err instanceof AppError ? err : mapAiProviderError(err));
     }
   };
@@ -34,6 +39,7 @@ export class AiController {
   public chatStream = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const abort = new AbortController();
     const sse = new SseStream(req, res, this.streamGuard);
+    let sentText = false;
     try {
       const user = this.requireUser(req);
       const input = validateAiChatBody(req.body);
@@ -51,6 +57,7 @@ export class AiController {
           abort.abort();
           break;
         }
+        sentText = true;
         await sse.writeJson({ text: chunk });
       }
       if (!abort.signal.aborted) {
@@ -61,6 +68,10 @@ export class AiController {
       if (abort.signal.aborted) {
         sse.end();
         return;
+      }
+      if (!sentText && !(err instanceof AppError)) {
+        res.locals.aiProviderFailed = true;
+        await res.locals.aiRefundDaily?.();
       }
       if (res.headersSent) {
         mapAiProviderError(err); // logs the failure kind only, never content

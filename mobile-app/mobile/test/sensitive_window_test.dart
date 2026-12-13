@@ -44,6 +44,41 @@ void main() {
     ]);
   });
 
+  testWidgets('SensitiveWindowGuard acquires and releases FLAG_SECURE',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: SensitiveWindowGuard(child: SizedBox(width: 10, height: 10)),
+    ));
+    expect(SensitiveWindow.holders, 1);
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    expect(SensitiveWindow.holders, 0);
+  });
+
+  test('clipboard fallback never reads the clipboard (R3-L8)', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SensitiveWindow.channel, (call) async {
+      throw PlatformException(code: 'unavailable');
+    });
+    final platformCalls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      platformCalls.add(call.method);
+      return null;
+    });
+    try {
+      expect(
+          await SensitiveWindow.copySensitive('secret',
+              clearAfter: const Duration(milliseconds: 10)),
+          isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(platformCalls, contains('Clipboard.setData'));
+      expect(platformCalls, isNot(contains('Clipboard.getData')));
+    } finally {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    }
+  });
+
   test('copySensitive sends text + clear delay; empty never copies', () async {
     expect(await SensitiveWindow.copySensitive(''), isFalse);
     expect(calls, isEmpty);

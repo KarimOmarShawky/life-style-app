@@ -9,8 +9,13 @@ import type { AuthController } from './auth.controller.js';
 import {
   type RateLimiter,
   MemoryRateLimiter,
-  createRateLimitMiddleware
+  consumeQuota,
+  createRateLimitMiddleware,
+  peekQuota
 } from '../../core/middleware/rate-limiter.js';
+import { AppError } from '../../core/errors/app-error.js';
+import { logger } from '../../core/logger/logger.js';
+import { correlationId } from '../../core/logger/log-minimization.js';
 import { createReauthenticationLimiter } from '../../core/middleware/reauthentication.js';
 import { changePasswordSchema } from './auth.validation.js';
 import { accountRateLimitKey } from './account-rate-limit-key.js';
@@ -76,21 +81,65 @@ export function createAuthRouter(options: {
     ...degraded
   });
 
-  // Login: 20 requests / 60 min by account alone (MED-1). The account+IP cap
-  // above is bypassed by rotating IPs (audit PoC: 40 IPs, 40/40 allowed), so
-  // the account itself needs a ceiling. 20/hour bounds targeted guessing to
-  // ~480/day while staying far above legitimate retry behaviour, and the
-  // fixed window always expires: this is a throttle, not a lockout, so an
-  // attacker cannot permanently lock the victim out (the classic account-
-  // lockout DoS). Exceeding it logs a warn with a keyed correlation id via
-  // the rate-limit middleware, which is the alerting signal.
-  const loginAccountOnlyLimiter = createRateLimitMiddleware({
-    limiter: rateLimiter,
-    limit: 20,
-    windowSeconds: 3600,
-    keyGenerator: (req) => accountRateLimitKey('login:account-only', req.body?.email),
-    ...degraded
-  });
+  // Login: 20 FAILED attempts / 60 min by account alone (MED-1, R3-L5).
+  // The account+IP cap above is bypassed by rotating IPs (audit PoC:
+  // 40 IPs, 40/40 allowed), so the account itself needs a ceiling.
+  // Counting failures only means an attacker cannot burn the victim's
+  // budget with requests that never guess wrong — and the victim's own
+  // successful sign-ins never consume it. (An attacker deliberately
+  // failing 20 guesses still throttles the account for the window; that
+  // is the guessing bound itself, it always expires, and exceeding it
+  // logs a warn with a keyed correlation id as the alerting signal.)
+  // In-flight attempts count toward the peek so a parallel burst in this
+  // process cannot all slip past before any failure is recorded; across
+  // replicas the burst overshoot is bounded by the bcrypt queue and the
+  // IP/account+IP caps above.
+  const loginFailuresInFlight = new Map<string, number>();
+  const loginAccountOnlyLimiter: RequestHandler = async (req, res, next) => {
+    try {
+      const key = accountRateLimitKey('login:account-only', req.body?.email);
+      const peek = await peekQuota({
+        limiter: rateLimiter,
+        fallbackLimiter: degradedRateLimiter,
+        limit: 20,
+        windowSeconds: 3600,
+        key
+      });
+      if (peek.count + (loginFailuresInFlight.get(key) ?? 0) >= peek.limit) {
+        logger.warn('Rate limit exceeded', {
+          path: req.path,
+          policy: peek.limit,
+          backend: peek.degraded ? 'memory-fallback' : 'primary',
+          keyCorrelation: correlationId(key),
+          limit: peek.limit,
+          resetSeconds: peek.resetSeconds
+        });
+        return next(AppError.rateLimited(peek.resetSeconds));
+      }
+      loginFailuresInFlight.set(key, (loginFailuresInFlight.get(key) ?? 0) + 1);
+      res.once('finish', () => {
+        const remaining = (loginFailuresInFlight.get(key) ?? 1) - 1;
+        if (remaining <= 0) loginFailuresInFlight.delete(key);
+        else loginFailuresInFlight.set(key, remaining);
+        // 401 = wrong password / unknown account. Correct-password
+        // outcomes (200, EMAIL_NOT_VERIFIED, ACCOUNT_DISABLED) and
+        // validation/backpressure errors never consume the budget.
+        if (res.statusCode === 401) {
+          void consumeQuota({
+            limiter: rateLimiter,
+            fallbackLimiter: degradedRateLimiter,
+            limit: 20,
+            windowSeconds: 3600,
+            key,
+            path: req.path
+          }).catch(() => undefined);
+        }
+      });
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
 
   // Logout: 30 requests / 60s by IP (was: global limit only). Logout revokes
   // sessions, so it must not be an unthrottled session-killing oracle for
@@ -119,6 +168,22 @@ export function createAuthRouter(options: {
     limit: 5,
     windowSeconds: 3600,
     keyGenerator: (req) => `email-verify-request:user:${req.user?.id || 'anon'}`,
+    ...degraded
+  });
+  // Unauthenticated resend for verification-first accounts (R3-M3):
+  // cap by IP and by supplied address so it cannot mail-bomb a victim.
+  const emailVerificationResendIpLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 5,
+    windowSeconds: 3600,
+    keyGenerator: (req) => `email-verify-resend:ip:${req.ip || 'unknown'}`,
+    ...degraded
+  });
+  const emailVerificationResendAccountLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 5,
+    windowSeconds: 3600,
+    keyGenerator: (req) => accountRateLimitKey('email-verify-resend:account', req.body?.email),
     ...degraded
   });
   const emailVerificationConfirmLimiter = createRateLimitMiddleware({
@@ -222,6 +287,12 @@ export function createAuthRouter(options: {
     authenticate,
     emailVerificationRequestLimiter,
     controller.requestEmailVerification
+  );
+  router.post(
+    '/email-verification/resend',
+    emailVerificationResendIpLimiter,
+    emailVerificationResendAccountLimiter,
+    controller.resendEmailVerification
   );
   router.post(
     '/email-verification/confirm',

@@ -16,6 +16,14 @@ export interface AuthenticatedUserContext {
   weekStart: number;
   defaultCurrency: string;
   pushShowTitles: boolean;
+  /**
+   * Trust-tier signals for shared-budget fair share (R3-M2). Optional so
+   * existing test fakes keep compiling; absence means "untrusted" (the
+   * tighter AI budget tier), never trusted. PgSessionValidator always
+   * populates both from the users row.
+   */
+  emailVerified?: boolean | undefined;
+  accountCreatedAt?: Date | undefined;
 }
 
 export interface ValidatedSessionResult {
@@ -47,7 +55,9 @@ export class PgSessionValidator implements SessionValidator {
         u.locale,
         u.week_start,
         u.default_currency,
-        u.push_show_titles
+        u.push_show_titles,
+        u.email_verified_at,
+        u.created_at AS u_created_at
       FROM auth_sessions s
       JOIN users u ON u.id = s.user_id
       WHERE s.id = $1 AND s.user_id = $2
@@ -73,7 +83,9 @@ export class PgSessionValidator implements SessionValidator {
         locale: row.locale,
         weekStart: row.week_start,
         defaultCurrency: row.default_currency,
-        pushShowTitles: row.push_show_titles
+        pushShowTitles: row.push_show_titles,
+        emailVerified: row.email_verified_at !== null && row.email_verified_at !== undefined,
+        accountCreatedAt: row.u_created_at ? new Date(row.u_created_at) : undefined
       }
     };
   }

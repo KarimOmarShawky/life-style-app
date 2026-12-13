@@ -16,9 +16,15 @@ import {
   noStoreMiddleware,
   rejectControlCharacters
 } from './core/middleware/security.js';
-import { createLoadSheddingMiddleware } from './core/middleware/load-shedding.js';
+import {
+  createBodyReadDeadlineMiddleware,
+  createLoadSheddingMiddleware
+} from './core/middleware/load-shedding.js';
 import { createCompressionMiddleware } from './core/middleware/compression.js';
-import { createIdempotencyMiddleware } from './core/middleware/idempotency.js';
+import {
+  createIdempotencyMiddleware,
+  isIdempotencyApplicable
+} from './core/middleware/idempotency.js';
 import { globalErrorHandler } from './core/middleware/error-handler.js';
 import { createRateLimitMiddleware } from './core/middleware/rate-limiter.js';
 import { successEnvelopeMiddleware } from './core/middleware/success-envelope.js';
@@ -57,6 +63,16 @@ import { buildContainer, type AppContainer } from './container.js';
 
 /** Per-IP flood guard; per-account limits are the primary control (CGNAT). */
 export const GLOBAL_IP_LIMIT_PER_MINUTE = 6000;
+/**
+ * Burst/sustained companions to the per-minute guard (audit R3-L6).
+ * The fixed 6000/min window alone lets one source fire all 6000 in the
+ * first second and sustain 100 req/s forever. The 10s burst cap bounds
+ * instantaneous rate; the 10-minute sustained cap bounds the average a
+ * single source (or one abusive CGNAT neighbour) can hold, while the
+ * per-minute allowance that legitimate CGNAT aggregates need is kept.
+ */
+export const GLOBAL_IP_BURST_LIMIT_PER_10_SECONDS = 1200;
+export const GLOBAL_IP_SUSTAINED_LIMIT_PER_10_MINUTES = 18000;
 
 export function createApp(containerOverrides?: Partial<AppContainer>): Express {
   const env = getEnv();
@@ -94,7 +110,10 @@ export function createApp(containerOverrides?: Partial<AppContainer>): Express {
   // body-parser under a different interpretation than proxies assume.
   app.use(enforceJsonContentType);
 
-  // 5. Request body limit: 100 KB JSON ceiling (Section 15.4, 16.2)
+  // 5. Request body limit: 100 KB JSON ceiling (Section 15.4, 16.2).
+  // The body-read deadline (R3-L3) bounds how long a trickling body can
+  // hold its load-shedding slot, well under the 60s requestTimeout.
+  app.use(createBodyReadDeadlineMiddleware());
   app.use(express.json({ limit: '100kb' }));
   app.use(rejectControlCharacters);
 
@@ -133,10 +152,50 @@ export function createApp(containerOverrides?: Partial<AppContainer>): Express {
     windowSeconds: 60,
     keyGenerator: (req) => `global:ip:${req.ip || 'unknown'}`
   });
+  const globalIpBurstLimiter = createRateLimitMiddleware({
+    limiter: container.rateLimiter,
+    limit: GLOBAL_IP_BURST_LIMIT_PER_10_SECONDS,
+    windowSeconds: 10,
+    keyGenerator: (req) => `global:ip:burst:${req.ip || 'unknown'}`
+  });
+  const globalIpSustainedLimiter = createRateLimitMiddleware({
+    limiter: container.rateLimiter,
+    limit: GLOBAL_IP_SUSTAINED_LIMIT_PER_10_MINUTES,
+    windowSeconds: 600,
+    keyGenerator: (req) => `global:ip:sustained:${req.ip || 'unknown'}`
+  });
   v1Router.use(noStoreMiddleware);
+  v1Router.use(globalIpBurstLimiter);
   v1Router.use(globalIpLimiter);
+  v1Router.use(globalIpSustainedLimiter);
   // Opt-in Idempotency-Key replay for POST creates (excludes /auth, /ai).
-  v1Router.use(createIdempotencyMiddleware());
+  // Replay runs AFTER authenticate (R3-M1): keyed by userId, so a revoked
+  // credential cannot replay and token rotation cannot duplicate. Only
+  // in-scope requests pay the early auth pass; the feature router's own
+  // authenticate then no-ops for the already-authenticated request.
+  const idempotencyMiddleware = createIdempotencyMiddleware();
+  v1Router.use((req, res, next) => {
+    if (!isIdempotencyApplicable(req)) {
+      next();
+      return;
+    }
+    let forwarded = false;
+    const forward = (err?: unknown): void => {
+      if (forwarded) return;
+      forwarded = true;
+      if (err) {
+        next(err);
+        return;
+      }
+      idempotencyMiddleware(req, res, next);
+    };
+    try {
+      const pending = container.authenticate(req, res, forward);
+      if (pending instanceof Promise) pending.catch(forward);
+    } catch (err) {
+      forward(err);
+    }
+  });
 
   // Mount Auth routes
   v1Router.use(
@@ -367,6 +426,8 @@ export function createApp(containerOverrides?: Partial<AppContainer>): Express {
       ipMinuteLimit: env.AI_IP_MINUTE_LIMIT,
       ipDailyLimit: env.AI_IP_DAILY_LIMIT,
       globalDailyLimit: env.AI_GLOBAL_DAILY_LIMIT,
+      untrustedGlobalDailyLimit: env.AI_UNTRUSTED_GLOBAL_DAILY_LIMIT,
+      untrustedUserDailyLimit: env.AI_UNTRUSTED_USER_DAILY_LIMIT,
       // Server-side consent + 18+ gate on every AI egress (D-05).
       egressGuard: (userId) => container.aiSettingsService.assertAiEgressAllowed(userId),
       // Mid-stream revocation check (B-13).

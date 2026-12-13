@@ -33,8 +33,8 @@ export class UsersService {
   public async reauthenticate(userId: string, currentPassword: string): Promise<void> {
     const user = await this.repo.getUserProfile(userId);
     const valid = user
-      ? await this.passwordHasher.verify(currentPassword, user.password_hash)
-      : await this.passwordHasher.dummyVerify();
+      ? await this.passwordHasher.verify(currentPassword, user.password_hash, `user:${userId}`)
+      : await this.passwordHasher.dummyVerify(`user:${userId}`);
     if (!user || !valid) {
       throw AppError.forbidden('Current password verification failed', 'REAUTHENTICATION_FAILED');
     }

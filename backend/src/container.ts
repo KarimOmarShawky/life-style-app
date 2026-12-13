@@ -15,7 +15,7 @@ import {
   PgTransactionRunner,
   type TransactionRunner
 } from './infrastructure/database/postgres/transaction-runner.js';
-import { getRedisClient, getRateLimiterRedisClient } from './infrastructure/redis/redis-client.js';
+import { getRedisClient, getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
 import {
   RedisRateLimiter,
   MemoryRateLimiter,
@@ -226,20 +226,22 @@ export function buildContainer(overrides?: Partial<AppContainer>): AppContainer 
   const transactionRunner = overrides?.transactionRunner ?? new PgTransactionRunner(db);
   const redis = overrides?.redis ?? getRedisClient();
 
-  // The limiter gets its own fail-fast Redis client: the shared client
-  // keeps BullMQ's unbounded-retry semantics and must never stall a
-  // request (audit HIGH-1). An explicitly overridden redis is honored
-  // as-is for tests.
+  // Request-path Redis callers (limiter, OTP) get the fail-fast client:
+  // the shared client keeps BullMQ's unbounded-retry/offline-queue
+  // semantics and must never stall a request (audit HIGH-1, R3-H1). An
+  // explicitly overridden redis is honored as-is for tests; the OTP
+  // store's own command deadline still bounds it.
   const rateLimiter =
     overrides?.rateLimiter ??
     (process.env.NODE_ENV === 'test'
       ? new MemoryRateLimiter()
-      : new RedisRateLimiter(overrides?.redis ?? getRateLimiterRedisClient()));
+      : new RedisRateLimiter(overrides?.redis ?? getFailFastRedisClient()));
 
   const passwordHasher = overrides?.passwordHasher ?? new BcryptPasswordHasher();
   const tokenService = overrides?.tokenService ?? new JoseTokenService();
   const sessionValidator = overrides?.sessionValidator ?? new PgSessionValidator(pgPool);
-  const otpStore = overrides?.otpStore ?? new RedisOtpStore(redis);
+  const otpStore =
+    overrides?.otpStore ?? new RedisOtpStore(overrides?.redis ?? getFailFastRedisClient());
   // Reset codes are persisted in the durable password-reset request store (F-06)
   // before delivery is attempted, so a crash or restart never loses accepted work.
   // Request admission uses AuthService's bounded, volatile in-process dispatcher;

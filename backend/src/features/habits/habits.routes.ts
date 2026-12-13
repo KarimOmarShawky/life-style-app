@@ -24,11 +24,21 @@ export function createHabitsRouter(options: {
     keyGenerator: (req) => `user:${req.user?.id || 'anon'}`
   });
 
+  // List reads compute streaks for up to a page of habits; a tighter,
+  // namespaced budget bounds repeat-read CPU per account (R3-M5)
+  // without shrinking the shared 300/min user budget for other routes.
+  const habitListRateLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 60,
+    windowSeconds: 60,
+    keyGenerator: (req) => `user:${req.user?.id || 'anon'}:habits-list`
+  });
+
   router.use(authenticate, userRateLimiter);
 
   // Mount non-parameterized routes before /:id parameter match
   router.get('/progress/today', controller.getTodayProgress);
-  router.get('/', controller.listHabits);
+  router.get('/', habitListRateLimiter, controller.listHabits);
   router.post('/', controller.createHabit);
 
   // Checkins

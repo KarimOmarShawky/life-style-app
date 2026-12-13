@@ -5,6 +5,13 @@
  */
 
 export type HabitStatus = 'active' | 'paused' | 'archived';
+
+/**
+ * Per-user cap on non-deleted habits (audit R3-M5). Bounds list-read
+ * streak work and matches the list page max / today-progress fetch.
+ * Creating or restoring past the cap answers 409 QUOTA_EXCEEDED.
+ */
+export const MAX_HABITS_PER_USER = 100;
 export type HabitCheckinStatus = 'done' | 'skipped';
 
 export interface HabitRow {

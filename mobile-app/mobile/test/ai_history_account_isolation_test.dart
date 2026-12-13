@@ -339,12 +339,16 @@ void main() {
     expect((await store.load('a')).single.text, 'A private');
     await store.clear('b');
     expect((await store.load('a')).single.text, 'A private');
+    // Account operations never migrate the unscoped legacy copy into an
+    // account; the startup sweep (R3-L7) deletes it as unattributable.
+    await store.scrubLegacyPlaintext();
     expect(
       (await SharedPreferences.getInstance()).getString(
         ChatHistoryStore.storageKey,
       ),
-      legacy,
+      isNull,
     );
+    expect((await store.load('a')).single.text, 'A private');
   });
 
   for (final layer in ['api', 'transport', 'service']) {

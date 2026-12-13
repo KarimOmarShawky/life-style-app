@@ -103,3 +103,17 @@ export interface AuthResponseDto {
   user: UserDto;
   tokens: TokensDto;
 }
+
+/**
+ * Verification-first registration result (R3-M3, only when
+ * REQUIRE_EMAIL_VERIFICATION is on): no session, no tokens, no user
+ * record — the same body for a new address and an already-registered
+ * one, so registration is not an existence oracle in that mode. The
+ * account becomes usable only after the emailed token is confirmed
+ * (which sets the password) and the user signs in.
+ */
+export interface RegisterVerificationPendingDto {
+  verificationRequired: true;
+}
+
+export type RegisterResultDto = AuthResponseDto | RegisterVerificationPendingDto;

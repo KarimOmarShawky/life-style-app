@@ -282,3 +282,131 @@ export function computeTodayProgress(habits: DailyHabitStatus[]): TodayProgressR
     percent
   };
 }
+
+/**
+ * Fast streak computation (audit R3-M5): identical semantics to
+ * `computeStreaks(getScheduledDates(rule, today), map, today)` — including
+ * the MAX_SCHEDULED_DATES most-recent window — but scheduled occurrences
+ * are integer day numbers, never materialized date strings/Dates.
+ * 100 ancient daily habits cost ~365ms/read through the string path
+ * (3665 `toISOString` + Set + sort each); this path is arithmetic only.
+ * Equivalence with the string path is pinned by unit tests.
+ */
+
+/** Days since 1970-01-01 for a YYYY-MM-DD date (days-from-civil). */
+export function dayNumber(dateStr: string): number {
+  const c = (i: number): number => dateStr.charCodeAt(i) - 48;
+  const y0 = c(0) * 1000 + c(1) * 100 + c(2) * 10 + c(3);
+  const m = c(5) * 10 + c(6);
+  const d = c(8) * 10 + c(9);
+  const y = m <= 2 ? y0 - 1 : y0;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const mp = m > 2 ? m - 3 : m + 9;
+  const doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function isoWeekdayOfDay(day: number): number {
+  // Day 0 (1970-01-01) was a Thursday (ISO 4).
+  return ((((day + 3) % 7) + 7) % 7) + 1;
+}
+
+/** Scheduled occurrence day numbers, most-recent MAX_SCHEDULED_DATES. */
+function scheduledDayNumbers(rule: HabitScheduleRule, todayDay: number): number[] {
+  const startDay = dayNumber(rule.startDate);
+  if (startDay > todayDay) return [];
+  const interval = clampInterval(rule.interval);
+  const days: number[] = [];
+
+  if (rule.freq === 'daily') {
+    const totalOccurrences = Math.floor((todayDay - startDay) / interval) + 1;
+    const skip = Math.max(0, totalOccurrences - MAX_SCHEDULED_DATES);
+    for (let day = startDay + skip * interval; day <= todayDay; day += interval) {
+      days.push(day);
+    }
+    return days;
+  }
+
+  const normalized = normalizeByWeekday(rule.byWeekday);
+  const weekdays = normalized.length > 0 ? normalized : [isoWeekdayOfDay(startDay)];
+  const startWeekMonday = startDay - (isoWeekdayOfDay(startDay) - 1);
+  const totalWeeks = Math.floor((todayDay - startWeekMonday) / 7) + 1;
+  const activeWeeks = Math.ceil(totalWeeks / interval);
+  const maxActiveWeeks = Math.ceil(MAX_SCHEDULED_DATES / weekdays.length);
+  const skipActiveWeeks = Math.max(0, activeWeeks - maxActiveWeeks);
+  for (
+    let monday = startWeekMonday + skipActiveWeeks * interval * 7;
+    monday <= todayDay;
+    monday += interval * 7
+  ) {
+    for (const targetDay of weekdays) {
+      const day = monday + (targetDay - 1);
+      if (day >= startDay && day <= todayDay) days.push(day);
+    }
+  }
+  return days.length > MAX_SCHEDULED_DATES ? days.slice(-MAX_SCHEDULED_DATES) : days;
+}
+
+export function computeStreaksForRule(
+  rule: HabitScheduleRule,
+  checkins: Iterable<{ date: string; status: 'done' | 'skipped' }>,
+  userToday: string
+): StreaksResult {
+  const todayDay = dayNumber(userToday);
+  const scheduled = scheduledDayNumbers(rule, todayDay);
+  if (scheduled.length === 0) return { currentStreak: 0, longestStreak: 0 };
+
+  // Repository checkins arrive date-ascending, so merge-walk both sorted
+  // sequences in one pass instead of hashing up to 3665 entries per habit
+  // into a Map (that map build dominated the full-history case). One
+  // forward pass yields both streaks: the running count at the end is
+  // the current streak (today-pending and skipped are neutral, a missed
+  // past day resets). Unsorted input falls back to the map.
+  const days: number[] = [];
+  const statuses: Array<'done' | 'skipped'> = [];
+  let sorted = true;
+  let previous = -Infinity;
+  for (const checkin of checkins) {
+    const day = dayNumber(checkin.date);
+    if (day < previous) sorted = false;
+    previous = day;
+    days.push(day);
+    statuses.push(checkin.status);
+  }
+
+  let statusAt: (day: number) => 'done' | 'skipped' | undefined;
+  if (sorted) {
+    let index = 0;
+    statusAt = (day) => {
+      let found: 'done' | 'skipped' | undefined;
+      while (index < days.length && days[index]! <= day) {
+        // Duplicate dates: last one wins, matching Map semantics.
+        if (days[index] === day) found = statuses[index];
+        index++;
+      }
+      return found;
+    };
+  } else {
+    const byDay = new Map<number, 'done' | 'skipped'>();
+    for (let i = 0; i < days.length; i++) byDay.set(days[i]!, statuses[i]!);
+    statusAt = (day) => byDay.get(day);
+  }
+
+  let longestStreak = 0;
+  let runningStreak = 0;
+  for (const day of scheduled) {
+    const checkin = statusAt(day);
+    if (checkin === 'done') {
+      runningStreak++;
+      if (runningStreak > longestStreak) longestStreak = runningStreak;
+    } else if (checkin === 'skipped') {
+      // Neutral.
+    } else if (day !== todayDay) {
+      runningStreak = 0;
+    }
+  }
+
+  return { currentStreak: runningStreak, longestStreak };
+}

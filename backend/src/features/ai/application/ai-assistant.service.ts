@@ -88,6 +88,15 @@ export class AiAssistantService {
     private readonly memories?: Pick<AiMemoriesService, 'forContext'>
   ) {}
 
+  /**
+   * Consent + 18+ gate only, without building context (R3-M2). The router
+   * runs this before charging any quota so a consent-denied turn burns no
+   * budget; prepare() re-checks (TOCTOU) before dispatch.
+   */
+  public async checkEgress(userId: string, withScopes: boolean): Promise<AiAssistantDenial | null> {
+    return this.egressDenial(await this.readSettings(userId), withScopes);
+  }
+
   /** Checks the consent and builds the provider request, or returns the denial. */
   public async prepare(
     user: AuthenticatedUserContext,

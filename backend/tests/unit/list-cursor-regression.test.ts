@@ -21,15 +21,22 @@ describe('list cursor validation', () => {
   it('preserves microseconds and accepts previously issued millisecond cursors', () => {
     const id = 'd9b73678-75f1-432a-bc91-231362095cb7';
     for (const createdAt of ['2026-01-01T00:00:00.123Z', '2026-01-01T00:00:00.123456Z']) {
-      const raw = signCursor(Buffer.from(JSON.stringify({ id, createdAt })).toString('base64'));
-      expect(decodeCreatedAtCursor(raw)).toEqual({ id, createdAt });
+      const raw = signCursor(Buffer.from(JSON.stringify({ id, createdAt })).toString('base64'), {
+        userId: 'u',
+        endpoint: 'habits'
+      });
+      expect(decodeCreatedAtCursor(raw, { userId: 'u', endpoint: 'habits' })).toEqual({
+        id,
+        createdAt
+      });
     }
     const invalidDay = signCursor(
       Buffer.from(JSON.stringify({ id, createdAt: '2026-02-30T00:00:00.123456Z' })).toString(
         'base64'
-      )
+      ),
+      { userId: 'u', endpoint: 'habits' }
     );
-    expect(() => decodeCreatedAtCursor(invalidDay)).toThrow();
+    expect(() => decodeCreatedAtCursor(invalidDay, { userId: 'u', endpoint: 'habits' })).toThrow();
   });
   for (const [name, Repository] of [
     ['habits', PgHabitsRepository],

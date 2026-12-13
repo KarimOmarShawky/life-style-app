@@ -59,8 +59,12 @@ paths:
   /auth/register:
     post:
       summary: User Registration
-      description: Creates a new user account, initializes default categories, and
-        issues access & refresh tokens.
+      description: Creates a new user account and issues access & refresh tokens. When
+        REQUIRE_EMAIL_VERIFICATION is enabled, registration is
+        verification-first instead - no session or tokens are issued, the
+        response carries verificationRequired=true for both new and
+        already-registered addresses, and the account becomes usable only after
+        POST /auth/email-verification/confirm sets the password.
       requestBody:
         required: true
         content:
@@ -174,6 +178,82 @@ paths:
       responses:
         "204":
           description: All sessions revoked
+  /auth/email-verification/resend:
+    post:
+      summary: Resend Email Verification
+      description: Unauthenticated resend for verification-first accounts. Always
+        answers 202 with the same body whether or not a pending account exists
+        for the address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data: {}
+                required:
+                  - success
+                  - data
+        "429":
+          description: Too many requests
+  /auth/email-verification/confirm:
+    post:
+      summary: Confirm Email Verification
+      description: Consumes the single-use emailed token. When
+        REQUIRE_EMAIL_VERIFICATION is enabled, newPassword is required and
+        becomes the account password (the registration password was discarded),
+        and all existing sessions are revoked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                newPassword:
+                  type: string
+                  format: password
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data: {}
+                required:
+                  - success
+                  - data
+        "400":
+          description: Verification token is invalid or expired, or newPassword missing
+            while verification is required
+        "429":
+          description: Too many requests
   /auth/forgot-password:
     post:
       summary: Request Password Reset OTP
@@ -2703,6 +2783,8 @@ paths:
                   - data
     post:
       summary: Create Habit
+      description: At most 100 non-deleted habits per account; creating or restoring
+        past the cap returns 409 QUOTA_EXCEEDED.
       security:
         - BearerAuth: []
       requestBody:

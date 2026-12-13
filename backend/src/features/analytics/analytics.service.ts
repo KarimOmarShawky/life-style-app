@@ -81,10 +81,18 @@ function validTimezone(timezone: string): string {
   }
 }
 
+/** Bounded summary cache: ~77 queries per cold compute (load audit). */
+export const ANALYTICS_CACHE_MAX_ENTRIES = 1000;
+export const ANALYTICS_CACHE_TTL_MS = 60_000;
+
 export class AnalyticsService {
-  // Per-user summary cache (load audit: ~77 queries/request, responses
-  // change slowly). 60s TTL, bounded size, keyed by user+timezone+range.
+  // Per-user summary cache (responses change slowly). 60s TTL, LRU-bounded
+  // size, keyed by user+timezone+range. In-flight computes are coalesced
+  // per key (R3-M4): N concurrent cold requests for one user share a
+  // single compute instead of stampeding the database N times. Distinct
+  // in-flight keys are naturally bounded by the load-shedding cap.
   private readonly cache = new Map<string, { value: AnalyticsSummary; expiresAt: number }>();
+  private readonly inFlight = new Map<string, Promise<AnalyticsSummary>>();
 
   constructor(
     private readonly db: Kysely<DatabaseSchema>,
@@ -102,15 +110,47 @@ export class AnalyticsService {
     const cacheKey = `${userId}:${timezoneInput}:${rangeDays}`;
     const cached = this.cache.get(cacheKey);
     if (cached && this.clock.now().getTime() < cached.expiresAt) {
+      // LRU refresh: hot users are not evicted by a wave of cold accounts.
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, cached);
       return cached.value;
     }
-    const summary = await this.computeSummary(userId, timezoneInput, rangeDays);
-    if (this.cache.size >= 1000) {
-      const oldest = this.cache.keys().next();
-      if (!oldest.done) this.cache.delete(oldest.value);
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) return pending;
+
+    const compute = (async (): Promise<AnalyticsSummary> => {
+      const summary = await this.computeSummary(userId, timezoneInput, rangeDays);
+      this.storeInCache(cacheKey, summary);
+      return summary;
+    })();
+    this.inFlight.set(cacheKey, compute);
+    try {
+      return await compute;
+    } finally {
+      // Errors are not cached and do not poison the key: every waiter
+      // sees the failure, the next request retries the compute.
+      if (this.inFlight.get(cacheKey) === compute) this.inFlight.delete(cacheKey);
     }
-    this.cache.set(cacheKey, { value: summary, expiresAt: this.clock.now().getTime() + 60_000 });
-    return summary;
+  }
+
+  private storeInCache(cacheKey: string, summary: AnalyticsSummary): void {
+    this.cache.delete(cacheKey);
+    if (this.cache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
+      // Expired entries go first; only then evict least-recently-used.
+      const now = this.clock.now().getTime();
+      for (const [key, entry] of this.cache) {
+        if (now >= entry.expiresAt) this.cache.delete(key);
+      }
+      while (this.cache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
+        const oldest = this.cache.keys().next();
+        if (oldest.done) break;
+        this.cache.delete(oldest.value);
+      }
+    }
+    this.cache.set(cacheKey, {
+      value: summary,
+      expiresAt: this.clock.now().getTime() + ANALYTICS_CACHE_TTL_MS
+    });
   }
 
   private async computeSummary(

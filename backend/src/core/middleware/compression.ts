@@ -12,12 +12,21 @@
  *    when the client advertised gzip, never with `no-transform`.
  *  - Content-Length and ETag are dropped (they describe the identity
  *    encoding), Vary: Accept-Encoding is set for caches.
+ *  - Auth responses are never compressed (audit R3-L2): they carry
+ *    bearer/refresh tokens and one-time-code outcomes, the one place a
+ *    BREACH-style length oracle could pair a secret with reflected
+ *    input. They are also small, so the egress cost is negligible.
+ *    Ordinary authenticated list/detail JSON stays compressed — it
+ *    contains no secret material and responses are no-store.
  */
 
 import { gzip } from 'node:zlib';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
 const MIN_COMPRESS_BYTES = 1024;
+
+/** Paths whose responses carry credentials/secrets: never gzip (R3-L2). */
+const NEVER_COMPRESS = /^\/api\/v1\/auth(?:\/|$)/;
 const COMPRESSIBLE = /^(application\/json|text\/plain|application\/problem\+json)\b/i;
 
 function acceptsGzip(req: Request): boolean {
@@ -32,7 +41,7 @@ function acceptsGzip(req: Request): boolean {
 
 export function createCompressionMiddleware(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (req.method === 'HEAD' || !acceptsGzip(req)) {
+    if (req.method === 'HEAD' || !acceptsGzip(req) || NEVER_COMPRESS.test(req.path)) {
       next();
       return;
     }

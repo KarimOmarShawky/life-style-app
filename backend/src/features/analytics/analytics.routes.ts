@@ -18,11 +18,16 @@ export function createAnalyticsRouter(options: {
   const router = Router();
   const controller = new AnalyticsController(options.service);
 
+  // Namespaced key (R3-M4): analytics previously shared the generic
+  // `user:<id>` counter capped at 300/min by other routers while capping
+  // it at 120/min here, so task traffic could 429 analytics (and vice
+  // versa). Analytics keeps its own 120/min budget, like ai-settings and
+  // the other namespaced feature limiters.
   const userRateLimiter = createRateLimitMiddleware({
     limiter: options.rateLimiter,
     limit: 120,
     windowSeconds: 60,
-    keyGenerator: (req) => `user:${req.user?.id || 'anon'}`
+    keyGenerator: (req) => `analytics:user:${req.user?.id || 'anon'}`
   });
 
   router.use(options.authenticate, userRateLimiter);

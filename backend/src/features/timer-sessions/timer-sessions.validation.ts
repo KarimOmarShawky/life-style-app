@@ -47,7 +47,7 @@ export const listTimerSessionsQuerySchema = z
       .transform((val) => parseInt(val, 10))
       .pipe(z.number().min(1).max(100))
       .default(25),
-    cursor: z.string().max(512).optional()
+    cursor: z.string().max(1024).optional()
   })
   .strict();
 

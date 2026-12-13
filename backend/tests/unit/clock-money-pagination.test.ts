@@ -64,16 +64,18 @@ describe('Pagination Cursor Encoding and Decoding (Spec §7.4, ADR-027)', () => 
       timestamp: '2026-09-24T15:30:00.000Z'
     };
 
-    const encoded = encodeCursor(payload);
+    const encoded = encodeCursor(payload, { userId: 'user-1', endpoint: 'test' });
     expect(typeof encoded).toBe('string');
     expect(encoded).not.toContain('{');
 
-    const decoded = decodeCursor(encoded);
+    const decoded = decodeCursor(encoded, { userId: 'user-1', endpoint: 'test' });
     expect(decoded.id).toBe(payload.id);
     expect(decoded.timestamp).toBe(payload.timestamp);
   });
 
   it('throws validation error when decoding a corrupted or malformed cursor', () => {
-    expect(() => decodeCursor('not-valid-base64-json')).toThrow(AppError);
+    expect(() =>
+      decodeCursor('not-valid-base64-json', { userId: 'user-1', endpoint: 'test' })
+    ).toThrow(AppError);
   });
 });

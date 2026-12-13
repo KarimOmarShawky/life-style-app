@@ -21,8 +21,15 @@ branches yet.
   service-account JSON and `.npmrc` — do not force-add them.
 - Enable the pre-commit guard once per clone:
   `git config core.hooksPath .githooks`
+  The hook is a local convenience only: it is opt-in per clone and
+  `--no-verify` bypasses it. The real gate is CI secret scanning.
 - GitHub Actions must be pinned by full commit SHA (Dependabot keeps
   them current). Workflow changes require owner review (CODEOWNERS).
 - Android release signing keys live only in CI secrets / the owner's
   machine. If a key is ever exposed, treat it as compromised and rotate
-  it (see the rotation runbook) — deleting the file from git is not enough.
+  it (see the rotation runbook in
+  `docs/security/dependency-and-secret-hygiene.md` §3) — deleting the
+  file from git is not enough. The app has never been released, so the
+  historical key in git history signed no user release: generate a
+  fresh upload key before the first Play upload and keep it outside
+  the repo; no history rewrite is planned.

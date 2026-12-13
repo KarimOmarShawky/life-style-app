@@ -5,7 +5,7 @@
   "engines": { "node": ">=22" },
   "scripts": { "scan": "node ../../scripts/scan-secrets.mjs" },
   "devDependencies": {
-    "secretlint": "13.0.7",
+    "secretlint": "14.1.0",
     "@secretlint/secretlint-rule-preset-recommend": "13.0.7"
   }
 }

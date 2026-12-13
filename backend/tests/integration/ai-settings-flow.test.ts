@@ -58,6 +58,7 @@ describe('AI settings and consent (AI-2) on PostgreSQL', () => {
       settings: {
         egressConsentVersion: null,
         egressConsentAt: null,
+        ageConfirmedAt: null,
         memoryEnabled: false,
         explicitMemoryEnabled: false,
         learningEnabled: false,

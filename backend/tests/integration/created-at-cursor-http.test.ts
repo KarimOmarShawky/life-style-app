@@ -110,7 +110,8 @@ describe('created-at pagination over HTTP and PostgreSQL', () => {
       .get(path)
       .set('Authorization', `Bearer ${token}`)
       .query({ limit: 1, cursor: legacyCursor });
-    expect(legacyPage.status).toBe(200);
+    // Unsigned legacy cursors are rejected; clients restart pagination.
+    expect(legacyPage.status).toBe(400);
     for (const cursor of [
       'not-json!',
       Buffer.from(

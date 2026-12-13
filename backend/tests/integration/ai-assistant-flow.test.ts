@@ -99,7 +99,7 @@ describe('AI assistant turn with server-side context (AI-2b) on PostgreSQL', () 
     request(app)
       .patch('/api/v1/ai/settings')
       .set('Authorization', `Bearer ${token}`)
-      .send({ egressConsentVersion: version });
+      .send({ egressConsentVersion: version, ageConfirmed: version !== null });
 
   const allScopes = ['today', 'tasks', 'habits', 'goals', 'calendar'];
   const contextOf = (input: GeminiGenerateInput): string =>
@@ -156,9 +156,11 @@ describe('AI assistant turn with server-side context (AI-2b) on PostgreSQL', () 
     expect((await consent(token, null)).status).toBe(200);
     const after = await turn(token, { message: 'Hi', contextScopes: ['tasks'] });
     expect(after.body.data).toEqual({ type: 'unsupported_or_denied', reason: 'consent_required' });
-    // A turn without context still works without consent.
+    // The egress gate covers every AI turn, context or not (D-05):
+    // a plain turn is denied too and nothing reaches the provider.
+    const sentBefore = sent.length;
     const plain = await turn(token, { message: 'Hi' });
-    expect(plain.body.data.type).toBe('answer');
-    expect(contextOf(sent[sent.length - 1]!)).toBe('Hi');
+    expect(plain.body.data).toEqual({ type: 'unsupported_or_denied', reason: 'consent_required' });
+    expect(sent).toHaveLength(sentBefore);
   });
 });

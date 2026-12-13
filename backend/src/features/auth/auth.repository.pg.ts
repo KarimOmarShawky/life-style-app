@@ -331,7 +331,10 @@ export class PgAuthRepository implements AuthRepository {
     );
   }
 
-  public async consumeEmailVerificationToken(tokenHash: Buffer): Promise<string | null> {
+  public async consumeEmailVerificationToken(
+    tokenHash: Buffer,
+    passwordHash?: string
+  ): Promise<string | null> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -348,12 +351,31 @@ export class PgAuthRepository implements AuthRepository {
         await client.query('ROLLBACK');
         return null;
       }
-      await client.query(
-        `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()),
-           updated_at = now()
-         WHERE id = $1`,
-        [userId]
-      );
+      if (passwordHash) {
+        // Claim-the-account confirm (R3-M3): the email holder sets the
+        // password; any session issued before verification (e.g. from
+        // before the gate was enabled) is revoked in the same tx.
+        await client.query(
+          `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()),
+             password_hash = $2, password_changed_at = now(), updated_at = now()
+           WHERE id = $1`,
+          [userId, passwordHash]
+        );
+        await client.query(
+          `UPDATE auth_sessions SET revoked_at = now(),
+             revoked_reason = 'email_verification'
+           WHERE user_id = $1 AND revoked_at IS NULL`,
+          [userId]
+        );
+        await client.query(`DELETE FROM push_devices WHERE user_id = $1`, [userId]);
+      } else {
+        await client.query(
+          `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()),
+             updated_at = now()
+           WHERE id = $1`,
+          [userId]
+        );
+      }
       await client.query('COMMIT');
       return userId;
     } catch (err) {

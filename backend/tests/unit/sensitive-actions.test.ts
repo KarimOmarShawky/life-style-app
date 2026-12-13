@@ -70,7 +70,7 @@ describe('B-18 sensitive action reauthentication', () => {
       expect(response.status).toBe(action === 'deletion' ? 202 : 200);
       expect(response.headers['cache-control']).toBe('no-store');
       expect(repo.getUserProfile).toHaveBeenCalledWith('user-a');
-      expect(hasher.verify).toHaveBeenCalledWith('Correct!12345', 'hash-a');
+      expect(hasher.verify).toHaveBeenCalledWith('Correct!12345', 'hash-a', 'user:user-a');
       expect(JSON.stringify(response.body)).not.toContain('Correct!12345');
       const unauthenticated = fixture(false);
       expect(

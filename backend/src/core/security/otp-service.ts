@@ -9,6 +9,18 @@
 import { randomBytes, randomInt, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { getEnv } from '../../config/env.js';
+import { AppError } from '../errors/app-error.js';
+
+/**
+ * Hard deadline for one OTP Redis command (audit R3-H1). Production wiring
+ * puts the store on the fail-fast client (250ms commandTimeout, offline
+ * queue off); this race is the guarantee that does not depend on client
+ * options, so a hung/refused Redis can never hold a forgot/reset request
+ * (and its load-shedding slot) until the 60s request timeout. On deadline
+ * or Redis error the store fails closed with 503: no code is issued,
+ * verified, or consumed on an unconfirmed Redis result.
+ */
+export const OTP_COMMAND_DEADLINE_MS = 1000;
 
 /**
  * Cross-code per-account verification budget (AUD-03). The per-code 5-attempt
@@ -119,24 +131,56 @@ export class RedisOtpStore implements OtpStore {
   private readonly maxAccountAttempts: number = MAX_ACCOUNT_ATTEMPTS;
   private readonly accountAttemptWindowSeconds: number = ACCOUNT_ATTEMPT_WINDOW_SECONDS;
 
-  constructor(private readonly redis: Redis) {
+  constructor(
+    private readonly redis: Redis,
+    private readonly deadlineMs: number = OTP_COMMAND_DEADLINE_MS
+  ) {
     this.hmacSecret = getEnv().OTP_HMAC_SECRET;
+  }
+
+  private async command<T>(operation: () => Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const pending = operation();
+      // If the deadline wins, a later rejection must not surface as an
+      // unhandled rejection.
+      pending.catch(() => undefined);
+      return await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('OTP Redis deadline')), this.deadlineMs);
+        })
+      ]);
+    } catch {
+      // Redis error strings may contain connection URLs/passwords: never
+      // propagate them. Fail closed (503) rather than guessing whether
+      // the command landed.
+      throw AppError.serviceUnavailable('Password reset temporarily unavailable');
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   public async checkCooldown(userId: string): Promise<boolean> {
     const cooldownKey = `pwreset-cd:${userId}`;
-    const result = await this.redis.set(cooldownKey, '1', 'EX', 60, 'NX');
+    const result = await this.command(() => this.redis.set(cooldownKey, '1', 'EX', 60, 'NX'));
     return result === 'OK'; // true if set (cooldown started), false if key already existed
   }
 
   public async acquireCooldown(userId: string): Promise<string | null> {
     const token = randomBytes(16).toString('hex');
-    const result = await this.redis.set(`pwreset-cd:${userId}`, token, 'EX', 60, 'NX');
+    const result = await this.command(() =>
+      this.redis.set(`pwreset-cd:${userId}`, token, 'EX', 60, 'NX')
+    );
     return result === 'OK' ? token : null;
   }
 
   public async releaseCooldown(userId: string, token: string): Promise<boolean> {
-    return (await this.redis.eval(RELEASE_COOLDOWN_SCRIPT, 1, `pwreset-cd:${userId}`, token)) === 1;
+    return (
+      (await this.command(() =>
+        this.redis.eval(RELEASE_COOLDOWN_SCRIPT, 1, `pwreset-cd:${userId}`, token)
+      )) === 1
+    );
   }
 
   public async prepareDurableCode(
@@ -149,20 +193,22 @@ export class RedisOtpStore implements OtpStore {
     const codeHmac = createHmac('sha256', this.hmacSecret)
       .update(`${userId}:${code}`)
       .digest('hex');
-    const result = await this.redis.eval(
-      DURABLE_ISSUE_SCRIPT,
-      6,
-      `pwreset:${userId}`,
-      this.attemptsKey(userId),
-      this.generationKey(userId),
-      `pwreset-cd:${userId}`,
-      `pwreset-request:${userId}`,
-      `pwreset-preissue:${userId}`,
-      codeHmac,
-      randomBytes(16).toString('hex'),
-      token,
-      this.requestDigest(userId, requestId),
-      retry ? '1' : '0'
+    const result = await this.command(() =>
+      this.redis.eval(
+        DURABLE_ISSUE_SCRIPT,
+        6,
+        `pwreset:${userId}`,
+        this.attemptsKey(userId),
+        this.generationKey(userId),
+        `pwreset-cd:${userId}`,
+        `pwreset-request:${userId}`,
+        `pwreset-preissue:${userId}`,
+        codeHmac,
+        randomBytes(16).toString('hex'),
+        token,
+        this.requestDigest(userId, requestId),
+        retry ? '1' : '0'
+      )
     );
     if (result === -1) throw new Error('PASSWORD_RESET_COOLDOWN_OWNERSHIP_LOST');
     if (result === 0) return null;
@@ -176,15 +222,17 @@ export class RedisOtpStore implements OtpStore {
     token: string
   ): Promise<boolean> {
     return (
-      (await this.redis.eval(
-        RELEASE_PRE_DELIVERY_SCRIPT,
-        4,
-        `pwreset-cd:${userId}`,
-        `pwreset-preissue:${userId}`,
-        `pwreset-request:${userId}`,
-        `pwreset:${userId}`,
-        token,
-        this.requestDigest(userId, requestId)
+      (await this.command(() =>
+        this.redis.eval(
+          RELEASE_PRE_DELIVERY_SCRIPT,
+          4,
+          `pwreset-cd:${userId}`,
+          `pwreset-preissue:${userId}`,
+          `pwreset-request:${userId}`,
+          `pwreset:${userId}`,
+          token,
+          this.requestDigest(userId, requestId)
+        )
       )) === 1
     );
   }
@@ -218,16 +266,18 @@ export class RedisOtpStore implements OtpStore {
       .digest('hex');
 
     const redisKey = `pwreset:${userId}`;
-    const issued = await this.redis.eval(
-      ISSUE_SCRIPT,
-      4,
-      redisKey,
-      this.attemptsKey(userId),
-      this.generationKey(userId),
-      `pwreset-cd:${userId}`,
-      codeHmac,
-      randomBytes(16).toString('hex'),
-      cooldownToken ?? ''
+    const issued = await this.command(() =>
+      this.redis.eval(
+        ISSUE_SCRIPT,
+        4,
+        redisKey,
+        this.attemptsKey(userId),
+        this.generationKey(userId),
+        `pwreset-cd:${userId}`,
+        codeHmac,
+        randomBytes(16).toString('hex'),
+        cooldownToken ?? ''
+      )
     );
     if (issued !== 1) throw new Error('PASSWORD_RESET_COOLDOWN_OWNERSHIP_LOST');
     return code;
@@ -237,7 +287,9 @@ export class RedisOtpStore implements OtpStore {
     const redisKey = `pwreset:${userId}`;
     // Both values are read together. Legacy codes without a generation tag
     // remain usable; all newly generated codes carry a unique tag.
-    const [storedHmac, generation] = await this.redis.mget(redisKey, this.generationKey(userId));
+    const [storedHmac, generation] = await this.command(() =>
+      this.redis.mget(redisKey, this.generationKey(userId))
+    );
     if (!storedHmac) return false;
 
     const expectedHmac = createHmac('sha256', this.hmacSecret)
@@ -247,18 +299,20 @@ export class RedisOtpStore implements OtpStore {
     const bufB = Buffer.from(expectedHmac, 'hex');
     const matches = bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 
-    const result = await this.redis.eval(
-      VERIFY_SCRIPT,
-      4,
-      redisKey,
-      this.attemptsKey(userId),
-      this.accountAttemptsKey(userId),
-      this.generationKey(userId),
-      storedHmac,
-      generation ?? '',
-      this.maxAccountAttempts,
-      this.accountAttemptWindowSeconds,
-      matches ? '1' : '0'
+    const result = await this.command(() =>
+      this.redis.eval(
+        VERIFY_SCRIPT,
+        4,
+        redisKey,
+        this.attemptsKey(userId),
+        this.accountAttemptsKey(userId),
+        this.generationKey(userId),
+        storedHmac,
+        generation ?? '',
+        this.maxAccountAttempts,
+        this.accountAttemptWindowSeconds,
+        matches ? '1' : '0'
+      )
     );
     return result === 1;
   }

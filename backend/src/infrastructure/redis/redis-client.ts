@@ -6,15 +6,18 @@
  * Strictly never used for primary business data storage.
  *
  * Two clients, deliberately different failure semantics:
- *  - The shared client serves BullMQ (blocking commands require
- *    `maxRetriesPerRequest: null`) and OTP storage. It must never sit in
- *    the request path of ordinary API routes.
- *  - The rate-limiter client is fail-fast: a hung or refused Redis must
- *    reject in milliseconds so the limiter's degraded policy (fail-open
- *    for general routes, bounded local fallback for auth) actually runs.
- *    Before this split, a silent Redis stalled every /api/v1 request
- *    forever because the limiter awaited EVAL on the shared client with
- *    no command timeout and the offline queue enabled (audit HIGH-1).
+ *  - The shared client serves BullMQ-style blocking work
+ *    (`maxRetriesPerRequest: null`, offline queue on). It must never sit
+ *    in the request path: a command issued while Redis is hung/refused
+ *    queues offline and may not settle until a future reconnect.
+ *  - The fail-fast client serves every request-path caller — rate
+ *    limiter, OTP store, health probe (audit HIGH-1, R3-H1, R3-L4): a
+ *    hung or refused Redis rejects in milliseconds so the caller can
+ *    apply its degraded policy (limiter fallback, OTP fail-closed 503,
+ *    readiness 503) instead of holding a load-shedding slot until the
+ *    60s request timeout. Before this split, a silent Redis stalled
+ *    every /api/v1 request forever because the limiter awaited EVAL on
+ *    the shared client with no command timeout.
  */
 
 import { Redis, type RedisOptions } from 'ioredis';
@@ -22,7 +25,7 @@ import { getEnv } from '../../config/env.js';
 import { logger } from '../../core/logger/logger.js';
 
 let redisInstance: Redis | null = null;
-let rateLimiterRedisInstance: Redis | null = null;
+let failFastRedisInstance: Redis | null = null;
 
 /** Fail-fast options for any Redis command issued while serving a request. */
 export function rateLimiterRedisOptions(): RedisOptions {
@@ -62,7 +65,7 @@ export function getRedisClient(): Redis {
 
   redisInstance = new Redis(env.REDIS_URL, {
     // BullMQ blocking commands require unbounded retries per request.
-    // Request-path callers must use getRateLimiterRedisClient() instead.
+    // Request-path callers must use getFailFastRedisClient() instead.
     maxRetriesPerRequest: null,
     enableReadyCheck: true,
     connectTimeout: 5000,
@@ -77,21 +80,43 @@ export function getRedisClient(): Redis {
   return redisInstance;
 }
 
-/** Dedicated fail-fast client for the rate limiter (see header). */
-export function getRateLimiterRedisClient(): Redis {
-  if (rateLimiterRedisInstance) {
-    return rateLimiterRedisInstance;
+/** Dedicated fail-fast client for request-path callers (see header). */
+export function getFailFastRedisClient(): Redis {
+  if (failFastRedisInstance) {
+    return failFastRedisInstance;
   }
 
   const env = getEnv();
-  rateLimiterRedisInstance = new Redis(env.REDIS_URL, rateLimiterRedisOptions());
-  attachLogging(rateLimiterRedisInstance, 'rate-limiter');
+  failFastRedisInstance = new Redis(env.REDIS_URL, rateLimiterRedisOptions());
+  attachLogging(failFastRedisInstance, 'fail-fast');
 
-  return rateLimiterRedisInstance;
+  return failFastRedisInstance;
 }
 
-export async function checkRedisHealth(client?: Redis, timeoutMs = 1000): Promise<boolean> {
-  const redis = client ?? getRedisClient();
+/** Backwards-compatible alias: the limiter was the first fail-fast caller. */
+export function getRateLimiterRedisClient(): Redis {
+  return getFailFastRedisClient();
+}
+
+// Concurrent probes share one in-flight ping per client (R3-L4): readiness
+// is unauthenticated and exempt from load shedding, so probe traffic must
+// not enqueue unbounded pings. The default client is fail-fast, so a ping
+// issued while Redis is down rejects immediately instead of sitting in the
+// shared client's offline queue growing memory until reconnect.
+const inFlightPings = new WeakMap<Redis, Promise<boolean>>();
+
+export function checkRedisHealth(client?: Redis, timeoutMs = 1000): Promise<boolean> {
+  const redis = client ?? getFailFastRedisClient();
+  const pending = inFlightPings.get(redis);
+  if (pending) return pending;
+  const probe = probeRedisHealth(redis, timeoutMs).finally(() => {
+    if (inFlightPings.get(redis) === probe) inFlightPings.delete(redis);
+  });
+  inFlightPings.set(redis, probe);
+  return probe;
+}
+
+async function probeRedisHealth(redis: Redis, timeoutMs: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const pingPromise = redis.ping();
@@ -133,15 +158,15 @@ export async function closeRedisClient(client?: Redis): Promise<void> {
   if (client) {
     await quitWithDeadline(client);
     if (client === redisInstance) redisInstance = null;
-    if (client === rateLimiterRedisInstance) rateLimiterRedisInstance = null;
+    if (client === failFastRedisInstance) failFastRedisInstance = null;
     return;
   }
 
-  const clients = [redisInstance, rateLimiterRedisInstance].filter(
+  const clients = [redisInstance, failFastRedisInstance].filter(
     (candidate): candidate is Redis => candidate !== null
   );
   redisInstance = null;
-  rateLimiterRedisInstance = null;
+  failFastRedisInstance = null;
   if (clients.length === 0) return;
 
   logger.info('Closing Redis connection...');

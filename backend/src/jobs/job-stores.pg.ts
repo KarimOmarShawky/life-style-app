@@ -118,6 +118,43 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
     return res.rows[0]?.n ?? 0;
   }
 
+  /**
+   * Atomic daily email-cap reservation (R3-L9). A per-account-per-day
+   * advisory lock serializes reservers; the count includes mail already
+   * sent today plus other workers' live reservations (processing rows
+   * stamped with sent_at). Stamping this row's sent_at while it stays
+   * 'processing' is the reservation: markSent keeps it, markRetry /
+   * markFailed / markDeferred clear it, and a crashed worker's stamp
+   * conservatively holds the slot for the rest of the day.
+   */
+  public async reserveEmailSend(
+    reminderId: string,
+    userId: string,
+    from: Date,
+    to: Date,
+    cap: number,
+    now: Date
+  ): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${'email-cap:' + userId + ':' + from.toISOString()}))`.execute(
+        trx
+      );
+      const counted = await sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM reminders
+        WHERE user_id = ${userId} AND channel = 'email'
+          AND sent_at >= ${from} AND sent_at < ${to}
+          AND (status = 'sent' OR (status = 'processing' AND id <> ${reminderId}))
+      `.execute(trx);
+      if ((counted.rows[0]?.n ?? 0) >= cap) return false;
+      const stamped = await sql<{ id: string }>`
+        UPDATE reminders SET sent_at = ${now}, updated_at = ${now}
+        WHERE id = ${reminderId} AND status = 'processing'
+        RETURNING id
+      `.execute(trx);
+      return stamped.rows.length > 0;
+    });
+  }
+
   public async listPendingPushes(
     userId: string,
     after: Date,
@@ -154,7 +191,7 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
     await sql`
       UPDATE reminders
       SET status = 'pending', next_attempt_at = ${until}, attempt_count = attempt_count - 1,
-          processing_started_at = NULL, updated_at = now()
+          processing_started_at = NULL, sent_at = NULL, updated_at = now()
       WHERE id = ${id} AND status = 'processing' AND attempt_count = ${attemptCount}
     `.execute(this.db);
   }
@@ -163,6 +200,7 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
     await sql`
       UPDATE reminders
       SET status = 'cancelled', next_attempt_at = NULL, processing_started_at = NULL,
+          sent_at = NULL,
           last_error_code = 'SUPPRESSED_BY_PREFERENCES',
           last_error_message = 'Notifications are turned off for this account',
           updated_at = ${at}
@@ -251,6 +289,8 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
       .set({
         status: 'pending',
         next_attempt_at: nextAttemptAt,
+        // Release any email-cap reservation stamp (R3-L9).
+        sent_at: null,
         last_error_code: errorCode,
         last_error_message: errorMessage
       })
@@ -273,6 +313,7 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
         status: 'failed',
         failed_at: failedAt,
         next_attempt_at: null,
+        sent_at: null,
         last_error_code: errorCode,
         last_error_message: errorMessage
       })

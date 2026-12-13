@@ -63,8 +63,12 @@ function invalidMoneyCursor(): never {
   ]);
 }
 
-function decodeMoneyCursor(cursor: string, sort: 'date' | 'amount'): [string, string] {
-  const payload = verifyCursor(cursor);
+function decodeMoneyCursor(
+  cursor: string,
+  sort: 'date' | 'amount',
+  userId: string
+): [string, string] {
+  const payload = verifyCursor(cursor, { userId, endpoint: 'subscriptions' });
   if (payload === null || !/^[A-Za-z0-9_-]+$/.test(payload)) invalidMoneyCursor();
   let decoded: string;
   try {
@@ -275,7 +279,7 @@ export class PgSubscriptionRepository implements SubscriptionRepository {
     }
 
     if (filter.cursor !== undefined) {
-      const [cursorDate, cursorId] = decodeMoneyCursor(filter.cursor, 'date');
+      const [cursorDate, cursorId] = decodeMoneyCursor(filter.cursor, 'date', userId);
       query = query.where(
         sql<boolean>`(next_billing_date, id) > (${cursorDate}::date, ${cursorId}::uuid)`
       );
@@ -294,7 +298,10 @@ export class PgSubscriptionRepository implements SubscriptionRepository {
     if (hasMore && items.length > 0) {
       const last = items[items.length - 1]!;
       const dateVal = formatDateOnly(last.next_billing_date) ?? '';
-      nextCursor = signCursor(Buffer.from(`${dateVal}|${last.id}`, 'utf8').toString('base64url'));
+      nextCursor = signCursor(Buffer.from(`${dateVal}|${last.id}`, 'utf8').toString('base64url'), {
+        userId,
+        endpoint: 'subscriptions'
+      });
     }
 
     return {

@@ -6,21 +6,21 @@
  */
 
 import { AppError } from '../errors/app-error.js';
-import { signCursor, verifyCursor } from './cursor-signing.js';
+import { signCursor, verifyCursor, type CursorBinding } from './cursor-signing.js';
 
 export interface CursorPayload {
   id: string;
   timestamp: string; // ISO instant or sort value
 }
 
-export function encodeCursor(payload: CursorPayload): string {
+export function encodeCursor(payload: CursorPayload, binding: CursorBinding): string {
   const json = JSON.stringify(payload);
-  return signCursor(Buffer.from(json, 'utf8').toString('base64url'));
+  return signCursor(Buffer.from(json, 'utf8').toString('base64url'), binding);
 }
 
-export function decodeCursor(cursor: string): CursorPayload {
+export function decodeCursor(cursor: string, binding: CursorBinding): CursorPayload {
   try {
-    const payload = verifyCursor(cursor);
+    const payload = verifyCursor(cursor, binding);
     if (payload === null) throw new Error('Unsigned cursor');
     const json = Buffer.from(payload, 'base64url').toString('utf8');
     const parsed = JSON.parse(json) as CursorPayload;

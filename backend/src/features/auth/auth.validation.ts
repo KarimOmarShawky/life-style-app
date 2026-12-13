@@ -151,12 +151,30 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 // Email verification confirm: the token is 32 random bytes, base64url (43
 // chars, same shape as a refresh token). Anything else is rejected before
 // any lookup, and the error is the same for unknown/expired tokens.
+// `newPassword` is how the email holder claims the account (R3-M3): in
+// verification-first mode the password supplied at registration is
+// discarded, so confirming sets the real password. Required by the
+// service when REQUIRE_EMAIL_VERIFICATION is on; optional (but honoured,
+// with session revocation) when it is off.
 export const emailVerificationConfirmSchema = z
   .object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, {
       message: 'Verification token is invalid or expired'
-    })
+    }),
+    newPassword: passwordSchema.optional()
   })
   .strict();
 
 export type EmailVerificationConfirmInput = z.infer<typeof emailVerificationConfirmSchema>;
+
+// Unauthenticated resend (R3-M3): verification-first accounts have no
+// session, so the authenticated request endpoint cannot serve them. The
+// response is identical whether or not the address has a pending
+// account; rate limits bound mail bombing.
+export const emailVerificationResendSchema = z
+  .object({
+    email: emailSchema
+  })
+  .strict();
+
+export type EmailVerificationResendInput = z.infer<typeof emailVerificationResendSchema>;

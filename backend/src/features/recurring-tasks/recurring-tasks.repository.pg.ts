@@ -321,7 +321,10 @@ export class PgRecurringTasksRepository implements RecurringTasksRepository {
     query = query.orderBy('created_at', 'desc').orderBy('id', 'desc');
 
     if (cursor !== undefined) {
-      const { id, createdAt } = decodeCreatedAtCursor(cursor);
+      const { id, createdAt } = decodeCreatedAtCursor(cursor, {
+        userId,
+        endpoint: 'recurring-tasks'
+      });
       const cursorInstant = sql<Date>`${createdAt}::timestamptz`;
       query = query.where((eb) =>
         eb.or([
@@ -361,7 +364,10 @@ export class PgRecurringTasksRepository implements RecurringTasksRepository {
         id: lastItem.id,
         createdAt: lastItem.created_at_cursor
       };
-      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'), {
+        userId,
+        endpoint: 'recurring-tasks'
+      });
     }
 
     const paired = items

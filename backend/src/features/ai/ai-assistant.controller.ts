@@ -40,6 +40,13 @@ export class AiAssistantController {
       const body = aiAssistantTurnSchema.parse(req.body);
       res.status(200).json(await this.assistant.turn(user, body));
     } catch (err) {
+      // Provider failure before any output (safety blocks return a denial
+      // instead and stay charged — the provider call happened): refund
+      // the daily quota (R3-M2).
+      if (!(err instanceof AppError) && !(err instanceof ZodError)) {
+        res.locals.aiProviderFailed = true;
+        await res.locals.aiRefundDaily?.();
+      }
       next(toClientError(err));
     }
   };
@@ -84,9 +91,17 @@ export class AiAssistantController {
           sse.end();
           return;
         }
+        if (!sentText) {
+          res.locals.aiProviderFailed = true;
+          await res.locals.aiRefundDaily?.();
+        }
         await sse.writeJson({ error: 'stream_failed' });
         sse.end();
         return;
+      }
+      if (!(err instanceof AppError) && !(err instanceof ZodError)) {
+        res.locals.aiProviderFailed = true;
+        await res.locals.aiRefundDaily?.();
       }
       next(toClientError(err));
     }

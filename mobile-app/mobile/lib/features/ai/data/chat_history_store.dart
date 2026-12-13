@@ -10,6 +10,10 @@ import 'ai_transport.dart';
 /// cannot grow forever; nothing about the conversation is stored anywhere
 /// else by the app. Legacy plaintext SharedPreferences copies are migrated
 /// once and scrubbed (audit C-05), and sign-out clears the account's copy.
+/// [scrubLegacyPlaintext] sweeps every account's legacy copy at startup
+/// (audit R3-L7): accounts that never sign in again must not keep
+/// plaintext history on the device indefinitely, and a crash between the
+/// secure write and the preferences remove is re-scrubbed on next load.
 class ChatHistoryStore {
   ChatHistoryStore({FlutterSecureStorage? storage})
       : _storage = storage ??
@@ -30,18 +34,48 @@ class ChatHistoryStore {
   static String keyForAccount(String account) =>
       '$storageKey.account.${Uri.encodeComponent(account)}';
 
+  /// Migrates/scrubs legacy plaintext history for ALL accounts, not
+  /// just the one signing in (R3-L7). The unscoped pre-account key
+  /// cannot be attributed to an owner, so it is deleted rather than
+  /// migrated into whichever account happens to load first. Safe to
+  /// run on every launch; a no-op once nothing legacy remains.
+  Future<void> scrubLegacyPlaintext() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in prefs.getKeys().toList()) {
+        if (key == storageKey) {
+          await prefs.remove(key);
+        } else if (key.startsWith('$storageKey.account.')) {
+          final legacy = prefs.getString(key);
+          if (legacy == null) continue;
+          // Secure copy wins; only migrate when none exists yet, then
+          // always remove the plaintext (crash-safe re-scrub).
+          if (await _storage.read(key: key) == null) {
+            await _storage.write(key: key, value: legacy);
+          }
+          await prefs.remove(key);
+        }
+      }
+    } catch (_) {
+      // Best-effort: retried on next launch and on load/save.
+    }
+  }
+
   Future<List<ChatMessage>> load(String account) async {
     try {
       final key = keyForAccount(account);
       var raw = await _storage.read(key: key);
-      if (raw == null) {
-        // One-time migration from plaintext preferences, then scrub.
-        final prefs = await SharedPreferences.getInstance();
-        raw = prefs.getString(key);
-        if (raw != null) {
-          await _storage.write(key: key, value: raw);
-          await prefs.remove(key);
+      // Always check for a plaintext residual, even when the secure
+      // copy exists: a crash between secure-write and prefs-remove
+      // must not leave plaintext behind forever (R3-L7).
+      final prefs = await SharedPreferences.getInstance();
+      final legacy = prefs.getString(key);
+      if (legacy != null) {
+        if (raw == null) {
+          await _storage.write(key: key, value: legacy);
+          raw = legacy;
         }
+        await prefs.remove(key);
       }
       if (raw == null) return const [];
       final decoded = jsonDecode(raw);

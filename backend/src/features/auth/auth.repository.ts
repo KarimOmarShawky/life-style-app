@@ -69,8 +69,14 @@ export interface AuthRepository {
    * 503 when the capability or its table is unavailable.
    */
   replaceEmailVerificationToken?(userId: string, tokenHash: Buffer, expiresAt: Date): Promise<void>;
-  /** Atomically consume a token and mark the account verified. */
-  consumeEmailVerificationToken?(tokenHash: Buffer): Promise<string | null>;
+  /**
+   * Atomically consume a token and mark the account verified. When
+   * `passwordHash` is given (R3-M3 claim-the-account confirm), it becomes
+   * the account password and every existing session is revoked in the
+   * same transaction, so a pre-registered attacker's credentials/session
+   * never survive the email holder's confirmation.
+   */
+  consumeEmailVerificationToken?(tokenHash: Buffer, passwordHash?: string): Promise<string | null>;
   deleteAllUserPushDevices(
     userId: string,
     exceptSessionId?: string,

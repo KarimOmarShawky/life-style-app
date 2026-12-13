@@ -51,14 +51,17 @@ async function compiledTaskList(filter: Parameters<PgTasksRepository['list']>[1]
 
 describe('Sort-aware task keyset pagination (V-07)', () => {
   it('round-trips a cursor with its sort field, direction and sort value', () => {
-    const cursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'priority',
-      order: 'desc',
-      value: 2,
-      id: ID
-    });
-    expect(decodeTaskCursor(cursor, 'priority', 'desc')).toEqual({
+    const cursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'priority',
+        order: 'desc',
+        value: 2,
+        id: ID
+      },
+      'user-1'
+    );
+    expect(decodeTaskCursor(cursor, 'priority', 'desc', 'user-1')).toEqual({
       v: TASK_CURSOR_VERSION,
       sort: 'priority',
       order: 'desc',
@@ -68,13 +71,16 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
   });
 
   it('rejects a cursor issued for another sort, another direction, or an older version', () => {
-    const forDueDate = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'dueDate',
-      order: 'asc',
-      value: '2026-10-01',
-      id: ID
-    });
+    const forDueDate = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'dueDate',
+        order: 'asc',
+        value: '2026-10-01',
+        id: ID
+      },
+      'user-1'
+    );
     const expectValidation = (fn: () => unknown) => {
       try {
         fn();
@@ -86,39 +92,47 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
       throw new Error('expected a validation error');
     };
 
-    expectValidation(() => decodeTaskCursor(forDueDate, 'createdAt', 'asc'));
-    expectValidation(() => decodeTaskCursor(forDueDate, 'dueDate', 'desc'));
+    expectValidation(() => decodeTaskCursor(forDueDate, 'createdAt', 'asc', 'user-1'));
+    expectValidation(() => decodeTaskCursor(forDueDate, 'dueDate', 'desc', 'user-1'));
 
     const legacy = Buffer.from(
       JSON.stringify({ id: ID, createdAt: new Date().toISOString() })
     ).toString('base64');
-    expectValidation(() => decodeTaskCursor(legacy, 'createdAt', 'asc'));
+    expectValidation(() => decodeTaskCursor(legacy, 'createdAt', 'asc', 'user-1'));
 
-    expectValidation(() => decodeTaskCursor('!!!not-base64-json!!!', 'priority', 'asc'));
+    expectValidation(() => decodeTaskCursor('!!!not-base64-json!!!', 'priority', 'asc', 'user-1'));
     expectValidation(() =>
       decodeTaskCursor(
-        encodeTaskCursor({
-          v: TASK_CURSOR_VERSION,
-          sort: 'priority',
-          order: 'asc',
-          value: 1,
-          id: 'not-a-uuid'
-        }),
+        encodeTaskCursor(
+          {
+            v: TASK_CURSOR_VERSION,
+            sort: 'priority',
+            order: 'asc',
+            value: 1,
+            id: 'not-a-uuid'
+          },
+          'user-1'
+        ),
         'priority',
-        'asc'
+        'asc',
+        'user-1'
       )
     );
     expectValidation(() =>
       decodeTaskCursor(
-        encodeTaskCursor({
-          v: TASK_CURSOR_VERSION,
-          sort: 'dueDate',
-          order: 'asc',
-          value: null,
-          id: ID
-        }),
+        encodeTaskCursor(
+          {
+            v: TASK_CURSOR_VERSION,
+            sort: 'dueDate',
+            order: 'asc',
+            value: null,
+            id: ID
+          },
+          'user-1'
+        ),
         'createdAt',
-        'asc'
+        'asc',
+        'user-1'
       )
     );
   });
@@ -172,13 +186,16 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
     ['createdAt', '2026-10-05T00:00:00.000Z', 'asc', /"tasks"\."created_at" > \$\d+::timestamptz/]
   ])('builds the %s keyset predicate for %s (%s)', async (sort, rawValue, order, pattern) => {
     const value: string | number = sort === 'priority' ? Number(rawValue) : rawValue;
-    const cursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort,
-      order,
-      value,
-      id: ID
-    });
+    const cursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort,
+        order,
+        value,
+        id: ID
+      },
+      '22222222-2222-4222-8222-222222222222'
+    );
     const text = await compiledTaskList({ sort, order, cursor, limit: 25 });
 
     // The predicate compares the selected column, then the id tie-breaker.
@@ -193,13 +210,16 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
   });
 
   it('continues inside the NULL block when an ASC cursor row had no value', async () => {
-    const cursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'dueDate',
-      order: 'asc',
-      value: null,
-      id: ID
-    });
+    const cursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'dueDate',
+        order: 'asc',
+        value: null,
+        id: ID
+      },
+      '22222222-2222-4222-8222-222222222222'
+    );
     const text = await compiledTaskList({ sort: 'dueDate', order: 'asc', cursor });
     expect(text).toMatch(/"tasks"\."due_date" IS NULL AND "tasks"\."id" > \$\d+::uuid/);
     expect(text).not.toMatch(/IS NULL OR/);
@@ -209,13 +229,16 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
     // PostgreSQL sorts NULLs FIRST for DESC, so a non-NULL cursor value has
     // already consumed every NULL row: including them again would repeat rows
     // page after page (V-07).
-    const nonNullCursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'dueDate',
-      order: 'desc',
-      value: '2026-10-05',
-      id: ID
-    });
+    const nonNullCursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'dueDate',
+        order: 'desc',
+        value: '2026-10-05',
+        id: ID
+      },
+      '22222222-2222-4222-8222-222222222222'
+    );
     const text = await compiledTaskList({ sort: 'dueDate', order: 'desc', cursor: nonNullCursor });
     expect(text).not.toMatch(/"tasks"\."due_date" IS NULL/);
     expect(text).toMatch(/"tasks"\."due_date" < \$\d+::date/);
@@ -223,26 +246,32 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
 
     // A DESC cursor that sits on a NULL row must return the rest of the NULL
     // block and then every non-NULL row exactly once.
-    const nullCursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'dueDate',
-      order: 'desc',
-      value: null,
-      id: ID
-    });
+    const nullCursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'dueDate',
+        order: 'desc',
+        value: null,
+        id: ID
+      },
+      '22222222-2222-4222-8222-222222222222'
+    );
     const nullText = await compiledTaskList({ sort: 'dueDate', order: 'desc', cursor: nullCursor });
     expect(nullText).toMatch(/"tasks"\."due_date" IS NULL AND "tasks"\."id" < \$\d+::uuid/);
     expect(nullText).toMatch(/OR "tasks"\."due_date" IS NOT NULL/);
   });
 
   it('rejects a cursor that does not match the requested sort instead of ignoring it', async () => {
-    const cursor = encodeTaskCursor({
-      v: TASK_CURSOR_VERSION,
-      sort: 'priority',
-      order: 'asc',
-      value: 1,
-      id: ID
-    });
+    const cursor = encodeTaskCursor(
+      {
+        v: TASK_CURSOR_VERSION,
+        sort: 'priority',
+        order: 'asc',
+        value: 1,
+        id: ID
+      },
+      '22222222-2222-4222-8222-222222222222'
+    );
     await expect(compiledTaskList({ sort: 'dueDate', order: 'asc', cursor })).rejects.toMatchObject(
       {
         code: 'VALIDATION_ERROR'
@@ -302,7 +331,12 @@ describe('Sort-aware task keyset pagination (V-07)', () => {
     );
 
     expect(result.nextCursor).not.toBeNull();
-    const decoded = decodeTaskCursor(result.nextCursor!, 'dueDate', 'asc');
+    const decoded = decodeTaskCursor(
+      result.nextCursor!,
+      'dueDate',
+      'asc',
+      '22222222-2222-4222-8222-222222222222'
+    );
     expect(decoded).toMatchObject({ sort: 'dueDate', order: 'asc', value: '2026-10-02', id: ID });
     expect(decoded.value).not.toHaveProperty?.('createdAt');
     await db.destroy();

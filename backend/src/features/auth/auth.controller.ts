@@ -14,7 +14,8 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   changePasswordSchema,
-  emailVerificationConfirmSchema
+  emailVerificationConfirmSchema,
+  emailVerificationResendSchema
 } from './auth.validation.js';
 import { AppError } from '../../core/errors/app-error.js';
 
@@ -141,8 +142,27 @@ export class AuthController {
   ): Promise<void> => {
     try {
       const input = emailVerificationConfirmSchema.parse(req.body);
-      await this.authService.confirmEmailVerification(input.token, extractMeta(req));
+      await this.authService.confirmEmailVerification(
+        input.token,
+        extractMeta(req),
+        input.newPassword
+      );
       res.status(200).json({});
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public resendEmailVerification = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const input = emailVerificationResendSchema.parse(req.body);
+      await this.authService.resendEmailVerification(input.email);
+      // Identical response whether or not a pending account exists.
+      res.status(202).json({});
     } catch (err) {
       next(err);
     }

@@ -16,14 +16,20 @@ exports.up = (pgm) => {
     SET by_weekday = (
       SELECT ARRAY(SELECT DISTINCT d FROM unnest(by_weekday) AS d WHERE d BETWEEN 1 AND 7 ORDER BY d)
     )
-    WHERE by_weekday IS NOT NULL AND cardinality(by_weekday) > 7;
+    WHERE by_weekday IS NOT NULL;
 
     UPDATE recurrences SET interval = 365 WHERE interval > 365;
     UPDATE recurrences SET interval = 1 WHERE interval < 1;
 
-    ALTER TABLE recurrences
-      ADD CONSTRAINT recurrences_by_weekday_cardinality
-      CHECK (by_weekday IS NULL OR cardinality(by_weekday) <= 7);
+    DO $constraint$ BEGIN
+      IF NOT EXISTS (
+        SELECT FROM pg_constraint WHERE conname = 'recurrences_by_weekday_cardinality'
+      ) THEN
+        ALTER TABLE recurrences
+          ADD CONSTRAINT recurrences_by_weekday_cardinality
+          CHECK (by_weekday IS NULL OR cardinality(by_weekday) <= 7);
+      END IF;
+    END $constraint$;
   `);
 };
 

@@ -53,7 +53,7 @@ export interface TaskCursor {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function encodeTaskCursor(cursor: TaskCursor): string {
+export function encodeTaskCursor(cursor: TaskCursor, userId: string): string {
   const payload: TaskCursor = {
     v: TASK_CURSOR_VERSION,
     sort: cursor.sort,
@@ -61,7 +61,10 @@ export function encodeTaskCursor(cursor: TaskCursor): string {
     value: cursor.value,
     id: cursor.id
   };
-  return signCursor(Buffer.from(JSON.stringify(payload), 'utf8').toString('base64'));
+  return signCursor(Buffer.from(JSON.stringify(payload), 'utf8').toString('base64'), {
+    userId,
+    endpoint: 'tasks'
+  });
 }
 
 function invalidCursor(reason: string): AppError {
@@ -78,9 +81,10 @@ function invalidCursor(reason: string): AppError {
 export function decodeTaskCursor(
   raw: string,
   sort: TaskSortField,
-  order: SortDirection
+  order: SortDirection,
+  userId: string
 ): TaskCursor {
-  const payload = verifyCursor(raw);
+  const payload = verifyCursor(raw, { userId, endpoint: 'tasks' });
   if (payload === null) {
     throw invalidCursor('unsigned or forged cursor');
   }

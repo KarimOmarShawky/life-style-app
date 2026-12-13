@@ -6,6 +6,7 @@ import 'package:lifestyle_mobile/data/notification_service.dart';
 import 'package:lifestyle_mobile/data/retired_wallet_cleanup.dart';
 import 'package:lifestyle_mobile/data/settings_provider.dart';
 import 'package:lifestyle_mobile/data/token_store.dart';
+import 'package:lifestyle_mobile/features/ai/data/chat_history_store.dart';
 
 import 'app.dart';
 
@@ -31,6 +32,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Retry on every launch, including after a previous partial failure.
   await RetiredWalletCleanup.run();
+  // Scrub legacy plaintext chat history for every account (R3-L7),
+  // including accounts that may never sign in on this device again.
+  await ChatHistoryStore().scrubLegacyPlaintext();
   await NotificationService.instance.init();
   await _publishNativeConfig();
   final initialLocation =

@@ -18,7 +18,7 @@ import type {
   ListTimerSessionsFilter
 } from './timer-sessions.types.js';
 
-function decodeTimerCursor(cursor: string): { id: string; startedAt: string } {
+function decodeTimerCursor(cursor: string, userId: string): { id: string; startedAt: string } {
   const invalid = (): never => {
     throw AppError.validation([
       {
@@ -28,7 +28,7 @@ function decodeTimerCursor(cursor: string): { id: string; startedAt: string } {
       }
     ]);
   };
-  const payload = verifyCursor(cursor);
+  const payload = verifyCursor(cursor, { userId, endpoint: 'timer-sessions' });
   if (payload === null || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return invalid();
   let decoded: string;
   try {
@@ -164,7 +164,7 @@ export class PgTimerSessionsRepository implements TimerSessionsRepository {
     query = query.orderBy('started_at', 'desc').orderBy('id', 'desc');
 
     if (filter.cursor !== undefined) {
-      const { id, startedAt } = decodeTimerCursor(filter.cursor);
+      const { id, startedAt } = decodeTimerCursor(filter.cursor, userId);
       const cursorDate = new Date(startedAt);
       query = query.where((eb) =>
         eb.or([
@@ -185,7 +185,10 @@ export class PgTimerSessionsRepository implements TimerSessionsRepository {
         id: lastItem.id,
         startedAt: (lastItem.started_at as Date).toISOString()
       };
-      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'), {
+        userId,
+        endpoint: 'timer-sessions'
+      });
     }
 
     return {

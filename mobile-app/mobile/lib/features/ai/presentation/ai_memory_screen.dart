@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,7 @@ class AiMemoryScreen extends ConsumerStatefulWidget {
   ConsumerState<AiMemoryScreen> createState() => _AiMemoryScreenState();
 }
 
-class _AiMemoryScreenState extends ConsumerState<AiMemoryScreen> {
+class _AiMemoryScreenState extends ConsumerState<AiMemoryScreen> with SensitiveWindowMixin {
   AiSettingsSnapshot? _settings;
   List<AiMemory> _memories = const [];
   bool _memoryAvailable = false;

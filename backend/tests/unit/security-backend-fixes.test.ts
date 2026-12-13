@@ -437,7 +437,7 @@ describe('MED-8/B-06 unbounded lists and validation magnitude', () => {
     expect(
       updateTaskSchema.safeParse({ title: 'T', version: Number.MAX_SAFE_INTEGER }).success
     ).toBe(false);
-    expect(listTasksQuerySchema.safeParse({ cursor: 'x'.repeat(600) }).success).toBe(false);
+    expect(listTasksQuerySchema.safeParse({ cursor: 'x'.repeat(2000) }).success).toBe(false);
     expect(listTasksQuerySchema.safeParse({ limit: '25abc' }).success).toBe(false);
   });
 
@@ -636,6 +636,12 @@ describe('B-03 Idempotency-Key', () => {
     let calls = 0;
     const app = express();
     app.use(express.json());
+    // R3-M1: replay runs after authenticate and keys on the user, so the
+    // harness authenticates first (identity, not the credential value).
+    app.use((req, _res, next) => {
+      req.user = { id: 'user-1' } as never;
+      next();
+    });
     app.use(createIdempotencyMiddleware());
     app.post('/tasks', (_req, res) => {
       calls += 1;
@@ -669,10 +675,14 @@ describe('B-03 Idempotency-Key', () => {
 
 describe('B-04 signed cursors', () => {
   it('sign/verify round-trips and rejects tampering', () => {
-    const signed = signCursor('aGVsbG8=');
-    expect(verifyCursor(signed)).toBe('aGVsbG8=');
-    expect(verifyCursor('aGVsbG8=')).toBeNull();
-    expect(verifyCursor(`${signed}x`)).toBeNull();
+    const binding = { userId: 'user-1', endpoint: 'test' };
+    const signed = signCursor('aGVsbG8=', binding);
+    expect(verifyCursor(signed, binding)).toBe('aGVsbG8=');
+    expect(verifyCursor('aGVsbG8=', binding)).toBeNull();
+    expect(verifyCursor(`${signed}x`, binding)).toBeNull();
+    // R3-L1: bound to user + endpoint.
+    expect(verifyCursor(signed, { userId: 'user-2', endpoint: 'test' })).toBeNull();
+    expect(verifyCursor(signed, { userId: 'user-1', endpoint: 'other' })).toBeNull();
   });
 
   it('task cursor rejects forged out-of-range values even when signed', () => {
@@ -685,8 +695,15 @@ describe('B-04 signed cursors', () => {
         id: 'd9b73678-75f1-432a-bc91-231362095cb7'
       })
     ).toString('base64');
-    expect(() => decodeTaskCursor(signCursor(payload), 'priority', 'asc')).toThrow();
-    expect(() => decodeTaskCursor(payload, 'priority', 'asc')).toThrow();
+    expect(() =>
+      decodeTaskCursor(
+        signCursor(payload, { userId: 'user-1', endpoint: 'tasks' }),
+        'priority',
+        'asc',
+        'user-1'
+      )
+    ).toThrow();
+    expect(() => decodeTaskCursor(payload, 'priority', 'asc', 'user-1')).toThrow();
   });
 });
 

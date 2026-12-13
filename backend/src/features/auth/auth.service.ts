@@ -12,6 +12,7 @@ import { getEnv } from '../../config/env.js';
  * single & all-session logout, forgot/reset password with 6-digit OTP, and password change.
  */
 
+import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import type { AuthRepository } from './auth.repository.js';
 import type { PasswordHasher } from '../../core/security/password-hasher.js';
@@ -27,7 +28,12 @@ import type {
   ResetPasswordInput,
   ChangePasswordInput
 } from './auth.validation.js';
-import type { AuthResponseDto, TokensDto } from './auth.types.js';
+import type {
+  AuthResponseDto,
+  RegisterResultDto,
+  RegisterVerificationPendingDto,
+  TokensDto
+} from './auth.types.js';
 import { AppError } from '../../core/errors/app-error.js';
 import { PasswordResetProcessor, type ResetRequestMeta } from './password-reset.processor.js';
 
@@ -63,8 +69,14 @@ export class AuthService {
     );
   }
 
-  public async register(input: RegisterInput, meta?: RequestMeta): Promise<AuthResponseDto> {
-    const passwordHash = await this.passwordHasher.hash(input.password);
+  public async register(input: RegisterInput, meta?: RequestMeta): Promise<RegisterResultDto> {
+    if (getEnv().REQUIRE_EMAIL_VERIFICATION) {
+      return this.registerVerificationFirst(input, meta);
+    }
+    const passwordHash = await this.passwordHasher.hash(
+      input.password,
+      `register:${meta?.ip ?? 'unknown'}`
+    );
 
     const client = await this.pool.connect();
     let transactionOpen = false;
@@ -140,14 +152,6 @@ export class AuthService {
         userAgent: meta?.userAgent
       });
 
-      if (getEnv().REQUIRE_EMAIL_VERIFICATION) {
-        // Best effort: the account exists; the user can re-request from the
-        // authenticated endpoint if delivery fails.
-        await this.issueEmailVerification(user.id, user.email).catch(() => {
-          logger.warn('Email verification could not be issued at registration');
-        });
-      }
-
       // Sign Access Token
       const signedAccess = await this.tokenService.signAccessToken({
         sub: user.id,
@@ -178,9 +182,9 @@ export class AuthService {
         // Generic duplicate response (enumeration / pre-hijacking audit):
         // never confirm that this exact email already has an account. The
         // status still differs from a successful registration because a
-        // session is issued on success; fully indistinguishable responses
-        // require the verification-first flow (REQUIRE_EMAIL_VERIFICATION
-        // plus no session until verified), which is a product decision.
+        // session is issued on success in this mode; with
+        // REQUIRE_EMAIL_VERIFICATION on, registerVerificationFirst makes
+        // new and duplicate registrations indistinguishable (R3-M3).
         throw AppError.conflict(
           'REGISTRATION_FAILED',
           'Unable to register with these details. If you already have an account, try signing in or resetting your password.'
@@ -192,11 +196,104 @@ export class AuthService {
     }
   }
 
+  /**
+   * Verification-first registration (R3-M3, REQUIRE_EMAIL_VERIFICATION on):
+   *  - No session or tokens are issued; the account is unusable until the
+   *    emailed token is confirmed and the user signs in.
+   *  - The password supplied here is discarded — the pending account gets
+   *    a hash of a random secret nobody knows. Confirming the token sets
+   *    the real password, so an attacker who pre-registers a victim's
+   *    address gains nothing when the victim clicks the link: the
+   *    attacker's password never becomes valid and no attacker session
+   *    exists to confirm.
+   *  - New and already-registered addresses return the identical body.
+   *    A duplicate pending account re-issues the token to the address
+   *    (invalidating the previous one); a verified account gets no mail.
+   * Residual: mail issuance makes the duplicate-pending path slower than
+   * duplicate-verified; the register IP limiter bounds probing.
+   */
+  private async registerVerificationFirst(
+    input: RegisterInput,
+    meta?: RequestMeta
+  ): Promise<RegisterVerificationPendingDto> {
+    const pending: RegisterVerificationPendingDto = { verificationRequired: true };
+    // Same bcrypt work on every path (timing), of a secret nobody knows.
+    const passwordHash = await this.passwordHasher.hash(
+      randomBytes(32).toString('base64url'),
+      `register:${meta?.ip ?? 'unknown'}`
+    );
+    const client = await this.pool.connect();
+    let transactionOpen = false;
+    let discardClient = true;
+    try {
+      await client.query('BEGIN');
+      transactionOpen = true;
+      discardClient = false;
+      const user = await this.repo.createUser(
+        {
+          email: input.email,
+          passwordHash,
+          displayName: input.displayName,
+          timezone: input.timezone,
+          locale: input.locale,
+          defaultCurrency: input.defaultCurrency
+        },
+        client
+      );
+      await client.query('COMMIT');
+      transactionOpen = false;
+      await this.auditLogger.log({
+        actorType: 'user',
+        actorUserId: user.id,
+        eventType: 'auth.register',
+        outcome: 'success',
+        requestId: meta?.requestId,
+        ip: meta?.ip,
+        userAgent: meta?.userAgent,
+        metadata: { verificationRequired: true }
+      });
+      await this.issueEmailVerification(user.id, user.email).catch(() => {
+        logger.warn('Email verification could not be issued at registration');
+      });
+      return pending;
+    } catch (err: unknown) {
+      if (transactionOpen) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          discardClient = true;
+          logger.error('Authentication transaction rollback failed; discarding connection');
+        }
+      }
+      if ((err as { code?: string }).code === '23505') {
+        // Already registered: identical response. Re-issue only for a
+        // still-pending account so the address holder can claim it.
+        try {
+          const existing = await this.repo.findUserByEmail(input.email);
+          if (existing && !existing.email_verified_at && existing.status !== 'disabled') {
+            await this.issueEmailVerification(existing.id, existing.email).catch(() => {
+              logger.warn('Email verification could not be re-issued at registration');
+            });
+          }
+        } catch {
+          logger.warn('Duplicate registration lookup failed; answering generically');
+        }
+        return pending;
+      }
+      throw err;
+    } finally {
+      client.release(discardClient);
+    }
+  }
+
   public async login(input: LoginInput, meta?: RequestMeta): Promise<AuthResponseDto> {
+    // Bcrypt queue fairness (R3-L5): one source+account cannot fill the
+    // queue; a victim signing in from their own address is a fresh key.
+    const fairnessKey = `login:${meta?.ip ?? 'unknown'}:${input.email}`;
     const user = await this.repo.findUserByEmail(input.email);
 
     if (!user) {
-      await this.passwordHasher.dummyVerify();
+      await this.passwordHasher.dummyVerify(fairnessKey);
       await this.auditLogger.log({
         actorType: 'system',
         eventType: 'auth.login.failed',
@@ -209,7 +306,11 @@ export class AuthService {
       throw AppError.unauthenticated('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    const isValidPassword = await this.passwordHasher.verify(input.password, user.password_hash);
+    const isValidPassword = await this.passwordHasher.verify(
+      input.password,
+      user.password_hash,
+      fairnessKey
+    );
     if (!isValidPassword) {
       await this.auditLogger.log({
         actorType: 'user',
@@ -240,7 +341,7 @@ export class AuthService {
     // plaintext is available. Best effort; never blocks a valid login.
     if (this.passwordHasher.needsRehash?.(user.password_hash)) {
       try {
-        const upgraded = await this.passwordHasher.hash(input.password);
+        const upgraded = await this.passwordHasher.hash(input.password, fairnessKey);
         await this.repo.updateUserPassword(user.id, upgraded);
       } catch {
         logger.warn('Password hash upgrade failed; keeping existing hash');
@@ -348,13 +449,47 @@ export class AuthService {
     await this.issueEmailVerification(user.id, user.email);
   }
 
-  public async confirmEmailVerification(token: string, meta?: RequestMeta): Promise<void> {
+  /**
+   * Unauthenticated resend for verification-first accounts (R3-M3), which
+   * have no session for the authenticated request endpoint. Always
+   * succeeds from the caller's view; mail is issued only for a pending
+   * account, so the endpoint is not an existence oracle.
+   */
+  public async resendEmailVerification(email: string): Promise<void> {
+    try {
+      const user = await this.repo.findUserByEmail(email);
+      if (user && !user.email_verified_at && user.status !== 'disabled') {
+        await this.issueEmailVerification(user.id, user.email);
+      }
+    } catch {
+      logger.warn('Email verification resend could not be issued');
+    }
+  }
+
+  public async confirmEmailVerification(
+    token: string,
+    meta?: RequestMeta,
+    newPassword?: string
+  ): Promise<void> {
     if (!this.repo.consumeEmailVerificationToken) {
       throw AppError.serviceUnavailable('Email verification is not available yet');
     }
+    // Verification-first mode (R3-M3): confirming claims the account by
+    // setting its password. Without one the pending account would stay
+    // locked to its random registration secret, so require it before the
+    // token is consumed. With the gate off, a supplied password is still
+    // honoured (and revokes sessions); omitting it keeps the old flow.
+    if (getEnv().REQUIRE_EMAIL_VERIFICATION && !newPassword) {
+      throw AppError.validation([
+        { field: 'newPassword', message: 'Choose a password to finish verifying your email' }
+      ]);
+    }
+    const passwordHash = newPassword
+      ? await this.passwordHasher.hash(newPassword, `verify:${meta?.ip ?? 'unknown'}`)
+      : undefined;
     let userId: string | null;
     try {
-      userId = await this.repo.consumeEmailVerificationToken(hashRefreshToken(token));
+      userId = await this.repo.consumeEmailVerificationToken(hashRefreshToken(token), passwordHash);
     } catch (err) {
       if ((err as { code?: string }).code === '42P01') {
         throw AppError.serviceUnavailable('Email verification is not available yet');
@@ -442,6 +577,12 @@ export class AuthService {
 
     // 4. Disabled user
     if (user.status === 'disabled') {
+      throw AppError.unauthenticated('Invalid refresh token', 'INVALID_REFRESH_TOKEN');
+    }
+
+    // 4b. Verification gate (R3-M3): a session issued before the gate was
+    // enabled must not keep refreshing an unverified account.
+    if (getEnv().REQUIRE_EMAIL_VERIFICATION && !user.email_verified_at) {
       throw AppError.unauthenticated('Invalid refresh token', 'INVALID_REFRESH_TOKEN');
     }
 
@@ -672,10 +813,11 @@ export class AuthService {
   }
 
   public async resetPassword(input: ResetPasswordInput, meta?: RequestMeta): Promise<void> {
+    const fairnessKey = `reset:${meta?.ip ?? 'unknown'}:${input.email}`;
     const user = await this.repo.findUserByEmail(input.email);
 
     if (!user || user.status === 'disabled') {
-      await this.passwordHasher.dummyVerify();
+      await this.passwordHasher.dummyVerify(fairnessKey);
       throw new AppError({
         httpStatus: 400,
         code: 'INVALID_OR_EXPIRED_CODE',
@@ -687,7 +829,7 @@ export class AuthService {
     if (!isValid) {
       // Match the unknown/disabled-user invalid-reset path's expensive operation.
       // This is expensive-operation parity, not a constant-time DB/Redis guarantee.
-      await this.passwordHasher.dummyVerify();
+      await this.passwordHasher.dummyVerify(fairnessKey);
       throw new AppError({
         httpStatus: 400,
         code: 'INVALID_OR_EXPIRED_CODE',
@@ -695,7 +837,7 @@ export class AuthService {
       });
     }
 
-    const passwordHash = await this.passwordHasher.hash(input.newPassword);
+    const passwordHash = await this.passwordHasher.hash(input.newPassword, fairnessKey);
 
     const client = await this.pool.connect();
     let transactionOpen = false;
@@ -745,12 +887,16 @@ export class AuthService {
       throw AppError.notFound('User not found');
     }
 
-    const isMatch = await this.passwordHasher.verify(input.currentPassword, user.password_hash);
+    const isMatch = await this.passwordHasher.verify(
+      input.currentPassword,
+      user.password_hash,
+      `user:${userId}`
+    );
     if (!isMatch) {
       throw AppError.unauthenticated('Invalid current password', 'INVALID_CREDENTIALS');
     }
 
-    const passwordHash = await this.passwordHasher.hash(input.newPassword);
+    const passwordHash = await this.passwordHasher.hash(input.newPassword, `user:${userId}`);
 
     const client = await this.pool.connect();
     let transactionOpen = false;

@@ -6,10 +6,12 @@ import 'package:flutter/widgets.dart';
 /// FLAG_SECURE + sensitive clipboard (audit C-03/C-04).
 ///
 /// Scope decision: the flag is NOT set app-wide. Screens that show
-/// credentials, one-time codes, account export/archive data or third-party
-/// focus-inbox messages acquire it; everything else stays screenshot-able
-/// (users legitimately share progress). A refcount handles stacked
-/// surfaces (e.g. a password dialog over the auth screen).
+/// credentials, one-time codes, account export/archive data, third-party
+/// focus-inbox messages, AI chat/memories, notes, money/subscriptions,
+/// profile or signed-in devices acquire it (expanded audit R3-L8);
+/// everything else stays screenshot-able (users legitimately share
+/// progress). A refcount handles stacked surfaces (e.g. a password
+/// dialog over the auth screen).
 class SensitiveWindow {
   SensitiveWindow._();
 
@@ -60,12 +62,16 @@ class SensitiveWindow {
       // Fall through: a plain copy with timed clear beats no copy for the
       // flows that need it (export/reply), and the clear still bounds it.
     }
+    // Fallback (no native bridge): never READ the clipboard to decide
+    // whether to clear — reading other apps' clip content is exactly
+    // what Android's clipboard-access toast/privacy model flags
+    // (R3-L8). The trade-off is an unconditional clear after
+    // [clearAfter], which can wipe something the user copied in the
+    // meantime; the native Android path above compares in-process and
+    // does not have this downside.
     await Clipboard.setData(ClipboardData(text: text));
     Timer(clearAfter, () async {
-      final current = await Clipboard.getData(Clipboard.kTextPlain);
-      if (current?.text == text) {
-        await Clipboard.setData(const ClipboardData(text: ''));
-      }
+      await Clipboard.setData(const ClipboardData(text: ''));
     });
     return true;
   }
@@ -85,4 +91,21 @@ mixin SensitiveWindowMixin<T extends StatefulWidget> on State<T> {
     SensitiveWindow.release();
     super.dispose();
   }
+}
+
+/// FLAG_SECURE for stateless/consumer-widget surfaces that cannot use
+/// [SensitiveWindowMixin]: wrap the screen body in this guard.
+class SensitiveWindowGuard extends StatefulWidget {
+  const SensitiveWindowGuard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SensitiveWindowGuard> createState() => _SensitiveWindowGuardState();
+}
+
+class _SensitiveWindowGuardState extends State<SensitiveWindowGuard>
+    with SensitiveWindowMixin {
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

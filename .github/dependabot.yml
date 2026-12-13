@@ -1,17 +1,24 @@
 # Automated dependency updates (audit E-M5). Weekly, grouped where noisy.
 # SHA-pinned GitHub Actions are kept current by the github-actions entry.
+# Cooldown (audit R3-M6): a newly published release — including a
+# compromised one — is not proposed for 7 days, giving upstream/yank
+# signals time to land. Security updates are not delayed by cooldown.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
   - package-ecosystem: npm
     directory: /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
     groups:
@@ -21,29 +28,39 @@ updates:
     directory: /tools/security
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
   - package-ecosystem: pub
     directory: /mobile-app/mobile
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
   - package-ecosystem: gradle
     directory: /mobile-app/mobile/android
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
   - package-ecosystem: docker
     directory: /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps
   - package-ecosystem: docker
     directory: /mobile-app
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: deps

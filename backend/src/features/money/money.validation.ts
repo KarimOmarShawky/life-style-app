@@ -126,7 +126,7 @@ export const listSubscriptionsQuerySchema = z
   .object({
     status: z.enum(['active', 'paused', 'cancelled']).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25).optional(),
-    cursor: z.string().max(512).optional()
+    cursor: z.string().max(1024).optional()
   })
   .strict();
 

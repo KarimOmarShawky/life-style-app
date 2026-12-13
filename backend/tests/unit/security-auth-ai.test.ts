@@ -118,7 +118,13 @@ function fakeAuthApp() {
   };
   const controller = {
     register: ok,
-    login: ok,
+    // Failure-only account cap (R3-L5): victim logins fail with 401.
+    login: (req: never, res: never) => {
+      const body = (req as { body?: { email?: string } }).body;
+      (res as { status: (code: number) => { json: (value: unknown) => void } })
+        .status(body?.email === 'victim@example.com' ? 401 : 200)
+        .json({});
+    },
     refresh: ok,
     logout: ok,
     logoutAll: ok,
@@ -126,6 +132,7 @@ function fakeAuthApp() {
     resetPassword: ok,
     changePassword: ok,
     requestEmailVerification: ok,
+    resendEmailVerification: ok,
     confirmEmailVerification: ok
   };
   const authenticate: RequestHandler = (req, _res, next) => {
@@ -148,14 +155,14 @@ function fakeAuthApp() {
 }
 
 describe('auth route limiters', () => {
-  it('caps login per account across rotating IPs (MED-1)', async () => {
+  it('caps failed logins per account across rotating IPs (MED-1, R3-L5)', async () => {
     const app = fakeAuthApp();
     for (let i = 0; i < 20; i += 1) {
       const res = await request(app)
         .post('/api/v1/auth/login')
         .set('X-Forwarded-For', `203.0.113.${i}`)
         .send({ email: 'victim@example.com', password: 'guess' });
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(401);
     }
     const blocked = await request(app)
       .post('/api/v1/auth/login')
@@ -386,7 +393,17 @@ function aiApp(options: {
   };
   const authenticate: RequestHandler = (req, _res, next) => {
     const id = req.header('x-test-user');
-    if (id) req.user = { id, locale: 'en' } as never;
+    if (id) {
+      req.user = {
+        id,
+        locale: 'en',
+        // Trusted tier (R3-M2) unless a test asks for a fresh account.
+        accountCreatedAt:
+          req.header('x-test-trust') === 'untrusted'
+            ? new Date()
+            : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+      } as never;
+    }
     next();
   };
   const app = express();

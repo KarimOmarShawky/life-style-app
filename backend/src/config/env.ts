@@ -71,10 +71,14 @@ const baseEnvSchema = z.object({
   // authentication attempts fail fast with 503 AUTH_BUSY instead of queueing.
   BCRYPT_MAX_CONCURRENT: z.coerce.number().int().min(1).max(64).default(4),
   BCRYPT_MAX_QUEUE: z.coerce.number().int().min(0).max(1024).default(32),
-  // Email verification gate (pre-hijacking / enumeration audit). Default off:
-  // the verification endpoints work, but login is not blocked until the
-  // product flow (mail copy, in-app prompt, existing-account backfill) ships.
-  // Enable only after that decision; existing unverified accounts would
+  // Email verification gate (R3-M3). Default OFF (app unreleased, no SMTP
+  // yet): registration returns a session immediately, as before. When ON,
+  // registration is verification-first — no session/tokens, the supplied
+  // password is discarded, confirming the emailed token sets the real
+  // password, and login/refresh stay blocked until verified. Enable only
+  // with working SMTP and a client that handles the
+  // { verificationRequired: true } register response and the
+  // confirm-with-newPassword step; existing unverified accounts would
   // otherwise be locked out at their next login.
   REQUIRE_EMAIL_VERIFICATION: z
     .string()
@@ -117,6 +121,14 @@ const baseEnvSchema = z.object({
   AI_IP_MINUTE_LIMIT: z.coerce.number().int().positive().default(60),
   AI_IP_DAILY_LIMIT: z.coerce.number().int().positive().default(1000),
   AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(20000),
+  // Fair share of the global budget (R3-M2): accounts that are neither
+  // email-verified nor at least 7 days old share a sub-budget (default
+  // 25% of the global ceiling) and a tighter per-account daily cap, so a
+  // burst of fresh sybil accounts cannot exhaust AI for established
+  // users. The sub-budget never exceeds a quarter of the configured
+  // global limit (enforced in ai.routes).
+  AI_UNTRUSTED_GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(5000),
+  AI_UNTRUSTED_USER_DAILY_LIMIT: z.coerce.number().int().positive().default(50),
   AI_UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
 
   // Content-free product events (feature guide G5). On by default; set to
@@ -161,7 +173,54 @@ const envSchema = baseEnvSchema.superRefine((env, context) => {
     const counts = new Map<string, number>();
     for (const ch of value) counts.set(ch, (counts.get(ch) ?? 0) + 1);
     const mostCommon = Math.max(...counts.values());
-    return counts.size < 10 || mostCommon / value.length > 0.4;
+    if (counts.size < 10 || mostCommon / value.length > 0.4) return true;
+    // Patterned secrets (R3-L10): diversity alone accepts
+    // "abcdefghij0123456789" repeated. Reject low per-character entropy,
+    // near-periodic strings, and secrets mostly made of sequential or
+    // keyboard-walk runs. Random hex/base64 and passphrases pass easily.
+    let entropy = 0;
+    for (const count of counts.values()) {
+      const p = count / value.length;
+      entropy -= p * Math.log2(p);
+    }
+    if (entropy < 3) return true;
+    for (let period = 1; period <= value.length / 2; period += 1) {
+      let matches = 0;
+      for (let i = period; i < value.length; i += 1) {
+        if (value[i] === value[i - period]) matches += 1;
+      }
+      if (matches / (value.length - period) >= 0.9) return true;
+    }
+    const walks = [
+      'abcdefghijklmnopqrstuvwxyz',
+      '0123456789',
+      'qwertyuiop',
+      'asdfghjkl',
+      'zxcvbnm'
+    ];
+    const lower = value.toLowerCase();
+    let covered = 0;
+    for (let i = 0; i < lower.length;) {
+      let run = 1;
+      for (const walk of walks) {
+        for (const seq of [walk, [...walk].reverse().join('')]) {
+          const start = seq.indexOf(lower[i]!);
+          if (start < 0) continue;
+          let length = 1;
+          while (
+            i + length < lower.length &&
+            start + length < seq.length &&
+            lower[i + length] === seq[start + length]
+          ) {
+            length += 1;
+          }
+          run = Math.max(run, length);
+        }
+      }
+      if (run >= 8) covered += run;
+      i += Math.max(1, run);
+    }
+    return covered / value.length > 0.6;
   };
   for (const name of [
     'JWT_ACCESS_SECRET',

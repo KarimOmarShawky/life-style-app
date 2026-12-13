@@ -48,7 +48,8 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> with SensitiveWindowMixin {
+class _ProfileScreenState extends ConsumerState<ProfileScreen>
+    with SensitiveWindowMixin {
   bool _busyAction = false;
   ArchiveCancellation? _archiveCancel;
   String? _archiveUserId;

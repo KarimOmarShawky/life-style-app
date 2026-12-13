@@ -95,6 +95,41 @@ describe('R3-L4 health probe coalescing', () => {
     expect(pings).toBe(2);
   });
 
+  it('cold start: waits for ready within the deadline instead of instant 503', async () => {
+    // Fail-fast client (offline queue off): ping before 'ready' rejects
+    // immediately, which made the first /health/ready after boot 503.
+    const { EventEmitter } = await import('node:events');
+    const client = new EventEmitter() as InstanceType<typeof EventEmitter> & {
+      status: string;
+      ping: () => Promise<string>;
+    };
+    client.status = 'connecting';
+    client.ping = async () => {
+      if (client.status !== 'ready') throw new Error("Stream isn't writeable");
+      return 'PONG';
+    };
+    const probe = checkRedisHealth(client as unknown as Redis, 1000);
+    setTimeout(() => {
+      client.status = 'ready';
+      client.emit('ready');
+    }, 30);
+    await expect(probe).resolves.toBe(true);
+  });
+
+  it('never-ready client settles false at the deadline', async () => {
+    const { EventEmitter } = await import('node:events');
+    const client = new EventEmitter() as InstanceType<typeof EventEmitter> & {
+      status: string;
+      ping: () => Promise<string>;
+    };
+    client.status = 'reconnecting';
+    client.ping = async () => 'PONG';
+    const started = Date.now();
+    await expect(checkRedisHealth(client as unknown as Redis, 40)).resolves.toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(client.listenerCount('ready')).toBe(0);
+  });
+
   it('hung ping settles false at the deadline instead of queueing', async () => {
     let pings = 0;
     const client = {

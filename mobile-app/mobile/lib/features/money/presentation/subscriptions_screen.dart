@@ -20,138 +20,140 @@ class SubscriptionsScreen extends ConsumerWidget {
     // Money data: no screenshots/recents thumbnails (R3-L8).
     return SensitiveWindowGuard(
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.subscriptionsTitle),
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(subscriptionsProvider);
-          try {
-            await syncSubscriptionReminders(ref);
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(l10n.subscriptionReminderUnavailable)),
-              );
+        appBar: AppBar(
+          title: Text(l10n.subscriptionsTitle),
+        ),
+        body: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(subscriptionsProvider);
+            try {
+              await syncSubscriptionReminders(ref);
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.subscriptionReminderUnavailable)),
+                );
+              }
             }
-          }
-        },
-        child: subsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Center(child: Text('${l10n.errorTitle}: $err')),
-          data: (subs) {
-            final monthlyTotals = monthlySubscriptionTotals(subs);
-            final sortedSubscriptions = subs.toList()
-              ..sort((a, b) {
-                final date = a.nextBillingDate.compareTo(b.nextBillingDate);
-                return date != 0 ? date : a.id.compareTo(b.id);
-              });
+          },
+          child: subsAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (err, _) => Center(child: Text('${l10n.errorTitle}: $err')),
+            data: (subs) {
+              final monthlyTotals = monthlySubscriptionTotals(subs);
+              final sortedSubscriptions = subs.toList()
+                ..sort((a, b) {
+                  final date = a.nextBillingDate.compareTo(b.nextBillingDate);
+                  return date != 0 ? date : a.id.compareTo(b.id);
+                });
 
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // Summary Card
-                Card(
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 26,
-                          backgroundColor:
-                              Theme.of(context).colorScheme.primaryContainer,
-                          child: const Icon(Icons.subscriptions_outlined,
-                              size: 28),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.totalMonthlySubscriptions,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: Theme.of(context).colorScheme.outline,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              if (monthlyTotals.isEmpty)
-                                const Text('—')
-                              else
-                                for (final entry in monthlyTotals.entries)
-                                  Text(
-                                    '${entry.value} ${entry.key}',
-                                    style: const TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.deepOrange,
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '${subs.length}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Subscriptions List
-                if (subs.isEmpty)
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  // Summary Card
                   Card(
+                    elevation: 2,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                     child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
                         children: [
-                          Icon(
-                            Icons.credit_card_off_outlined,
-                            size: 48,
-                            color: Theme.of(context).colorScheme.outline,
+                          CircleAvatar(
+                            radius: 26,
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primaryContainer,
+                            child: const Icon(Icons.subscriptions_outlined,
+                                size: 28),
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            l10n.noSubscriptions,
-                            style: const TextStyle(fontSize: 16),
-                            textAlign: TextAlign.center,
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.totalMonthlySubscriptions,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color:
+                                        Theme.of(context).colorScheme.outline,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                if (monthlyTotals.isEmpty)
+                                  const Text('—')
+                                else
+                                  for (final entry in monthlyTotals.entries)
+                                    Text(
+                                      '${entry.value} ${entry.key}',
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.deepOrange,
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${subs.length}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  )
-                else
-                  ...sortedSubscriptions
-                      .map((s) => _SubscriptionTile(subscription: s)),
-              ],
-            );
-          },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Subscriptions List
+                  if (subs.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.credit_card_off_outlined,
+                              size: 48,
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              l10n.noSubscriptions,
+                              style: const TextStyle(fontSize: 16),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    ...sortedSubscriptions
+                        .map((s) => _SubscriptionTile(subscription: s)),
+                ],
+              );
+            },
+          ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddSubscription(context, ref),
-        icon: const Icon(Icons.add),
-        label: Text(l10n.addSubscription),
-      ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _showAddSubscription(context, ref),
+          icon: const Icon(Icons.add),
+          label: Text(l10n.addSubscription),
+        ),
       ),
     );
   }

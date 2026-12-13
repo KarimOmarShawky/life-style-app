@@ -21,7 +21,8 @@ class WeeklyReviewScreen extends ConsumerStatefulWidget {
   ConsumerState<WeeklyReviewScreen> createState() => _WeeklyReviewScreenState();
 }
 
-class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> with SensitiveWindowMixin {
+class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen>
+    with SensitiveWindowMixin {
   WeeklyMetrics? _metrics;
   String? _coaching;
   // True only when _coaching came from the AI (it can be reported then).

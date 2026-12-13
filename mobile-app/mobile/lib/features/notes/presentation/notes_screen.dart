@@ -14,7 +14,8 @@ class NotesScreen extends ConsumerStatefulWidget {
   ConsumerState<NotesScreen> createState() => _NotesScreenState();
 }
 
-class _NotesScreenState extends ConsumerState<NotesScreen> with SensitiveWindowMixin {
+class _NotesScreenState extends ConsumerState<NotesScreen>
+    with SensitiveWindowMixin {
   final Set<String> _selectedNoteIds = {};
   bool get _isSelectionMode => _selectedNoteIds.isNotEmpty;
 

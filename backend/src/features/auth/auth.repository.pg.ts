@@ -382,6 +382,18 @@ export class PgAuthRepository implements AuthRepository {
         new Date(session.absolute_expires_at).getTime()
       )
     );
+    // Mark the old token rotated BEFORE inserting its replacement:
+    // idx_refresh_tokens_active_session allows only one active
+    // (rotated_at IS NULL AND revoked_at IS NULL) token per session, so
+    // inserting first violates the partial unique index (23505 -> 409)
+    // whenever the session already has a live token. Same order as
+    // rotateRefreshToken above; the caller's transaction rolls the
+    // rotation back if the insert then fails.
+    if (oldTokenId) {
+      await executor.query(`UPDATE refresh_tokens SET rotated_at = now() WHERE id = $1`, [
+        oldTokenId
+      ]);
+    }
     const insertRes = await executor.query<{ id: string }>(
       `INSERT INTO refresh_tokens (session_id, user_id, token_hash, expires_at)
        VALUES ($1, $2, $3, $4)
@@ -389,10 +401,10 @@ export class PgAuthRepository implements AuthRepository {
       [data.sessionId, data.userId, data.tokenHash, expiresAt]
     );
     if (oldTokenId) {
-      await executor.query(
-        `UPDATE refresh_tokens SET rotated_at = now(), replaced_by = $1 WHERE id = $2`,
-        [insertRes.rows[0]!.id, oldTokenId]
-      );
+      await executor.query(`UPDATE refresh_tokens SET replaced_by = $1 WHERE id = $2`, [
+        insertRes.rows[0]!.id,
+        oldTokenId
+      ]);
     }
     await executor.query(
       `UPDATE auth_sessions SET last_used_at = now() WHERE id = $1 AND revoked_at IS NULL`,

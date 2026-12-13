@@ -342,7 +342,17 @@ describe('G6: change-password rotates the current refresh token', () => {
       { query } as unknown as pg.PoolClient
     );
     expect(expiresAt).toBeInstanceOf(Date);
-    expect(calls.join('\n')).toContain('SET rotated_at = now(), replaced_by = $1');
+    // Order matters against real PostgreSQL: the partial unique index
+    // idx_refresh_tokens_active_session permits one active token per
+    // session, so the old token must be marked rotated before the new
+    // one is inserted (insert-first failed CI with 23505 -> HTTP 409),
+    // and replaced_by is linked afterwards.
+    const rotateIdx = calls.findIndex((sql) => sql.includes('SET rotated_at = now()'));
+    const insertIdx = calls.findIndex((sql) => sql.includes('INSERT INTO refresh_tokens'));
+    const linkIdx = calls.findIndex((sql) => sql.includes('SET replaced_by = $1'));
+    expect(rotateIdx).toBeGreaterThanOrEqual(0);
+    expect(rotateIdx).toBeLessThan(insertIdx);
+    expect(linkIdx).toBeGreaterThan(insertIdx);
   });
 });
 

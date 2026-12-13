@@ -118,13 +118,45 @@ export function checkRedisHealth(client?: Redis, timeoutMs = 1000): Promise<bool
 
 async function probeRedisHealth(redis: Redis, timeoutMs: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
+  const deadline = Date.now() + timeoutMs;
   try {
+    // Cold start: the fail-fast client has the offline queue off, so a
+    // ping issued while it is still connecting rejects instantly even
+    // though Redis is up — readiness reported 503 (and cached it) on
+    // the first probe after boot. Wait for 'ready' within the same
+    // deadline budget instead; a genuinely down Redis still settles
+    // false at the deadline, never later.
+    const status = (redis as { status?: unknown }).status;
+    if (typeof status === 'string' && status !== 'ready' && typeof redis.once === 'function') {
+      const ready = await new Promise<boolean>((resolve) => {
+        const onReady = () => {
+          clearTimeout(timer);
+          resolve(true);
+        };
+        timer = setTimeout(() => {
+          redis.removeListener('ready', onReady);
+          resolve(false);
+        }, timeoutMs);
+        redis.once('ready', onReady);
+        // The client may have become ready between the status read and
+        // subscribing; re-check so we do not wait out the deadline.
+        if (redis.status === 'ready') onReady();
+      });
+      if (!ready) {
+        logger.warn('Redis health check probe failed');
+        return false;
+      }
+      timer = undefined;
+    }
     const pingPromise = redis.ping();
     // If the deadline wins, a later ping rejection must not surface as an
     // unhandled rejection.
     pingPromise.catch(() => undefined);
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Redis ping timeout')), timeoutMs);
+      timer = setTimeout(
+        () => reject(new Error('Redis ping timeout')),
+        Math.max(0, deadline - Date.now())
+      );
     });
 
     const result = await Promise.race([pingPromise, timeoutPromise]);

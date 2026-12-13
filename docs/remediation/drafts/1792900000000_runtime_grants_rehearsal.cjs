@@ -139,6 +139,13 @@ exports.up = (pgm) => {
         GRANT SELECT, INSERT, UPDATE, DELETE ON public.ai_memory_items TO lifestyle_app;
       END IF;
     END $ai_memory_items$;
+    -- Security audit (2026-12-13): email verification tokens, full CRUD
+    -- for the runtime (issue/consume/purge), wherever the table exists.
+    DO $email_verification_tokens$ BEGIN
+      IF to_regclass('public.email_verification_tokens') IS NOT NULL THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON public.email_verification_tokens TO lifestyle_app;
+      END IF;
+    END $email_verification_tokens$;
   `);
 };
 

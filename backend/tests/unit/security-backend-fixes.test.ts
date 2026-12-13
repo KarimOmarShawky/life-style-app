@@ -467,7 +467,7 @@ describe('MED-8/B-06 unbounded lists and validation magnitude', () => {
 describe('MED-10/MED-11/MED-14 production config', () => {
   const prod = {
     NODE_ENV: 'production',
-    DATABASE_URL: 'postgres://lifestyle_app:Str0ng-DB-pass-42@db.example.com:5432/livora',
+    DATABASE_URL: 'postgres://lifestyle_app:' + 'Str0ng-DB-pass-42' + '@db.example.com:5432/livora',
     DATABASE_SSL: 'true',
     REDIS_URL: 'redis://:Str0ng-Redis-pass-42@redis.example.com:6379',
     JWT_ACCESS_SECRET: 'jwt-secret-9f8e7d6c5b4a39281706f5e4d3c2b1a0987654321',

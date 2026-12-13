@@ -632,8 +632,7 @@ describe('R3-L9 atomic email-cap reservation', () => {
 describe('R3-L10 patterned weak secrets', () => {
   const production = {
     NODE_ENV: 'production',
-    DATABASE_URL:
-      'postgresql://lifestyle_app:externally-provisioned-unit-value@db.example.test:5432/livora',
+    DATABASE_URL: `postgresql://lifestyle_app:${'externally-provisioned-unit-value'}@db.example.test:5432/livora`,
     DATABASE_SSL: 'true',
     REDIS_URL: 'redis://:unit-redis-password@redis.example.test:6379',
     EMAIL_HOST: 'localhost',

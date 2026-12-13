@@ -63,6 +63,14 @@ export interface AuthRepository {
   updateUserPassword(userId: string, passwordHash: string, client?: pg.PoolClient): Promise<void>;
   updateLastLogin(userId: string, client?: pg.PoolClient): Promise<void>;
   deleteSessionPushDevices(sessionId: string, client?: pg.PoolClient): Promise<void>;
+  /**
+   * Optional capability (email verification): present on the PostgreSQL
+   * repository; absent in older test fakes. The service fails closed with
+   * 503 when the capability or its table is unavailable.
+   */
+  replaceEmailVerificationToken?(userId: string, tokenHash: Buffer, expiresAt: Date): Promise<void>;
+  /** Atomically consume a token and mark the account verified. */
+  consumeEmailVerificationToken?(tokenHash: Buffer): Promise<string | null>;
   deleteAllUserPushDevices(
     userId: string,
     exceptSessionId?: string,

@@ -4,8 +4,9 @@
  * Implements Section 14.6: Recurring Tasks Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
-import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
+import { boundedCalendarDaySchemaFor, byWeekdaySchema } from '../../core/validation/date-only.js';
 import { taskPrioritySchema } from '../tasks/tasks.validation.js';
 
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -16,8 +17,8 @@ export const recurrenceFreqSchema = z.enum(['daily', 'weekly', 'monthly', 'yearl
 export const recurrenceDefinitionSchema = z
   .object({
     freq: recurrenceFreqSchema,
-    interval: z.number().int().min(1).default(1),
-    byWeekday: z.array(z.number().int().min(1).max(7)).optional().nullable(),
+    interval: z.number().int().min(1).max(365).default(1),
+    byWeekday: byWeekdaySchema.optional().nullable(),
     byMonthDay: z
       .number()
       .int()
@@ -27,9 +28,9 @@ export const recurrenceDefinitionSchema = z
       .optional()
       .nullable(),
     byMonth: z.number().int().min(1).max(12).optional().nullable(),
-    startDate: calendarDaySchemaFor('startDate'),
-    endDate: calendarDaySchemaFor('endDate').optional().nullable(),
-    occurrenceLimit: z.number().int().min(1).optional().nullable()
+    startDate: boundedCalendarDaySchemaFor('startDate'),
+    endDate: boundedCalendarDaySchemaFor('endDate').optional().nullable(),
+    occurrenceLimit: z.number().int().min(1).max(10000).optional().nullable()
   })
   .strict()
   .refine(
@@ -97,9 +98,10 @@ export const updateRecurringTaskSchema = z
     reminderOffsetMinutes: z.number().int().min(0).max(43200).optional().nullable(),
     status: recurringTaskStatusSchema.optional(),
     recurrence: recurrenceDefinitionSchema.optional(),
-    version: z.number().int().min(1).optional()
+    version: z.number().int().min(1).max(2147483647).optional()
   })
-  .strict();
+  .strict()
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export type UpdateRecurringTaskInput = z.infer<typeof updateRecurringTaskSchema>;
 
@@ -108,10 +110,11 @@ export const listRecurringTasksQuerySchema = z
     status: recurringTaskStatusSchema.optional(),
     limit: z
       .string()
+      .regex(/^\d+$/, 'limit must be a positive integer')
       .transform((val) => parseInt(val, 10))
       .pipe(z.number().min(1).max(100))
       .default(25),
-    cursor: z.string().optional()
+    cursor: z.string().max(512).optional()
   })
   .strict();
 

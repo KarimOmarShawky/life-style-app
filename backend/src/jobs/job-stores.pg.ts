@@ -109,6 +109,15 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
     return res.rows[0]?.n ?? 0;
   }
 
+  public async countSentEmails(userId: string, from: Date, to: Date): Promise<number> {
+    const res = await sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM reminders
+      WHERE user_id = ${userId} AND channel = 'email' AND status = 'sent'
+        AND sent_at >= ${from} AND sent_at < ${to}
+    `.execute(this.db);
+    return res.rows[0]?.n ?? 0;
+  }
+
   public async listPendingPushes(
     userId: string,
     after: Date,
@@ -186,13 +195,24 @@ export class PgReminderDispatchStore implements ReminderDispatchStore, PushPolic
           attempt_count = r.attempt_count + 1,
           updated_at = ${now}
       WHERE r.id IN (
+        -- Fair-share claim (audit B-02): at most 5 due reminders per
+        -- account per tick, so one account's flood cannot occupy every
+        -- claim slot and starve other users' reminders for hours.
         SELECT id FROM reminders
-        WHERE attempt_count < 5 AND (
-          (status = 'pending' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ${now}) OR
-          (status = 'processing' AND processing_started_at < ${now}::timestamptz - interval '10 minutes')
+        WHERE id IN (
+          SELECT id FROM (
+            SELECT id, next_attempt_at,
+                   row_number() OVER (PARTITION BY user_id ORDER BY next_attempt_at) AS rn
+            FROM reminders
+            WHERE attempt_count < 5 AND (
+              (status = 'pending' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ${now}) OR
+              (status = 'processing' AND processing_started_at < ${now}::timestamptz - interval '10 minutes')
+            )
+          ) ranked
+          WHERE rn <= 5
+          ORDER BY next_attempt_at
+          LIMIT ${limit}
         )
-        ORDER BY next_attempt_at
-        LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
       )
       RETURNING r.id, r.user_id, r.entity_type, r.entity_id, r.channel, r.remind_at, r.attempt_count

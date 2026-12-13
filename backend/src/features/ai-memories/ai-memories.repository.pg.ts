@@ -170,17 +170,30 @@ export class PgAiMemoriesRepository implements AiMemoriesRepository {
     patch: UpdateAiMemoryInput
   ): Promise<AiMemoryUpdateResult> {
     return this.guard(async () => {
+      // Same switch gate as create (D-06): while memory is off, content
+      // must not be rewritten to egress later on re-enable.
       const res = await this.pool.query<AiMemoryRow>(
-        `UPDATE ai_memory_items
-         SET kind = COALESCE($3::text, kind),
-             content = COALESCE($4::text, content),
+        `UPDATE ai_memory_items m
+         SET kind = COALESCE($3::text, m.kind),
+             content = COALESCE($4::text, m.content),
              updated_at = now()
-         WHERE id = $1 AND user_id = $2 AND status <> 'dismissed'
+         WHERE m.id = $1 AND m.user_id = $2 AND m.status <> 'dismissed'
+           AND EXISTS (
+             SELECT 1 FROM ai_user_settings s
+             WHERE s.user_id = $2 AND s.memory_enabled AND s.explicit_memory_enabled
+           )
          RETURNING ${AI_MEMORY_COLUMNS}`,
         [id, userId, patch.kind ?? null, patch.content ?? null]
       );
       const row = res.rows[0];
-      return { available: true as const, item: row ? aiMemoryFromRow(row) : null };
+      if (row) return { available: true as const, item: aiMemoryFromRow(row) };
+      const existing = await this.pool.query(
+        `SELECT 1 FROM ai_memory_items WHERE id = $1 AND user_id = $2 AND status <> 'dismissed'`,
+        [id, userId]
+      );
+      if ((existing.rowCount ?? 0) > 0)
+        return { available: true as const, outcome: 'disabled' as const };
+      return { available: true as const, item: null };
     });
   }
 

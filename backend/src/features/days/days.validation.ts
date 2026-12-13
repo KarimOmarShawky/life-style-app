@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
 
-export const dayParamSchema = z.object({
+export const dayParamSchema = z.strictObject({
   date: calendarDaySchemaFor('date')
     .refine((date) => date >= '1900-01-01' && date <= '9999-12-31', 'date is out of range')
     .describe("Day to plan, in the user's timezone (YYYY-MM-DD)")

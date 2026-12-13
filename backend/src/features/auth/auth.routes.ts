@@ -13,6 +13,7 @@ import {
 } from '../../core/middleware/rate-limiter.js';
 import { createReauthenticationLimiter } from '../../core/middleware/reauthentication.js';
 import { changePasswordSchema } from './auth.validation.js';
+import { accountRateLimitKey } from './account-rate-limit-key.js';
 
 export interface AuthRouterOptions {
   controller: AuthController;
@@ -53,10 +54,13 @@ export function createAuthRouter(options: {
     ...degraded
   });
 
-  // Login: 15 requests / 15 min by IP
+  // Login: 60 requests / 15 min by IP. Deliberately loose: carrier-grade NAT
+  // puts many legitimate users behind one address, and the account-keyed
+  // caps below are the brute-force bound (OWASP Authentication Cheat Sheet:
+  // throttle by account, not only by IP).
   const loginIpLimiter = createRateLimitMiddleware({
     limiter: rateLimiter,
-    limit: 15,
+    limit: 60,
     windowSeconds: 900,
     keyGenerator: (req) => `login:ip:${req.ip || 'unknown'}`,
     ...degraded
@@ -67,11 +71,61 @@ export function createAuthRouter(options: {
     limiter: rateLimiter,
     limit: 5,
     windowSeconds: 900,
-    keyGenerator: (req) => {
-      const email =
-        typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : 'unknown';
-      return `login:account:${email}:${req.ip || 'unknown'}`;
-    },
+    keyGenerator: (req) =>
+      `${accountRateLimitKey('login:account', req.body?.email)}:${req.ip || 'unknown'}`,
+    ...degraded
+  });
+
+  // Login: 20 requests / 60 min by account alone (MED-1). The account+IP cap
+  // above is bypassed by rotating IPs (audit PoC: 40 IPs, 40/40 allowed), so
+  // the account itself needs a ceiling. 20/hour bounds targeted guessing to
+  // ~480/day while staying far above legitimate retry behaviour, and the
+  // fixed window always expires: this is a throttle, not a lockout, so an
+  // attacker cannot permanently lock the victim out (the classic account-
+  // lockout DoS). Exceeding it logs a warn with a keyed correlation id via
+  // the rate-limit middleware, which is the alerting signal.
+  const loginAccountOnlyLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 20,
+    windowSeconds: 3600,
+    keyGenerator: (req) => accountRateLimitKey('login:account-only', req.body?.email),
+    ...degraded
+  });
+
+  // Logout: 30 requests / 60s by IP (was: global limit only). Logout revokes
+  // sessions, so it must not be an unthrottled session-killing oracle for
+  // anyone holding a leaked token fragment.
+  const logoutLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 30,
+    windowSeconds: 60,
+    keyGenerator: (req) => `logout:ip:${req.ip || 'unknown'}`,
+    ...degraded
+  });
+
+  // Logout-all (authenticated): 10 requests / 60s by user.
+  const logoutAllLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 10,
+    windowSeconds: 60,
+    keyGenerator: (req) => `logout-all:user:${req.user?.id || 'anon'}`,
+    ...degraded
+  });
+
+  // Email verification: requesting a mail is an email-sending flow, so cap it
+  // per user and per IP; confirming is a token guess, cap it per IP.
+  const emailVerificationRequestLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 5,
+    windowSeconds: 3600,
+    keyGenerator: (req) => `email-verify-request:user:${req.user?.id || 'anon'}`,
+    ...degraded
+  });
+  const emailVerificationConfirmLimiter = createRateLimitMiddleware({
+    limiter: rateLimiter,
+    limit: 20,
+    windowSeconds: 3600,
+    keyGenerator: (req) => `email-verify-confirm:ip:${req.ip || 'unknown'}`,
     ...degraded
   });
 
@@ -104,13 +158,7 @@ export function createAuthRouter(options: {
     limiter: rateLimiter,
     limit: 10,
     windowSeconds: 3600,
-    keyGenerator: (req) => {
-      const email = req.body?.email;
-      if (typeof email !== 'string' || email.trim().length === 0) {
-        return 'pwforgot:account:unknown';
-      }
-      return `pwforgot:account:${email.trim().toLowerCase()}`;
-    },
+    keyGenerator: (req) => accountRateLimitKey('pwforgot:account', req.body?.email),
     ...degraded
   });
 
@@ -151,10 +199,16 @@ export function createAuthRouter(options: {
 
   // Route declarations
   router.post('/register', registerLimiter, controller.register);
-  router.post('/login', loginIpLimiter, loginAccountLimiter, controller.login);
+  router.post(
+    '/login',
+    loginIpLimiter,
+    loginAccountLimiter,
+    loginAccountOnlyLimiter,
+    controller.login
+  );
   router.post('/refresh', refreshLimiter, controller.refresh);
-  router.post('/logout', controller.logout);
-  router.post('/logout-all', authenticate, controller.logoutAll);
+  router.post('/logout', logoutLimiter, controller.logout);
+  router.post('/logout-all', authenticate, logoutAllLimiter, controller.logoutAll);
   router.post(
     '/forgot-password',
     forgotPasswordLimiter,
@@ -163,6 +217,17 @@ export function createAuthRouter(options: {
   );
   router.post('/reset-password', resetPasswordLimiter, controller.resetPassword);
   router.post('/change-password', authenticate, changePasswordHandler);
+  router.post(
+    '/email-verification/request',
+    authenticate,
+    emailVerificationRequestLimiter,
+    controller.requestEmailVerification
+  );
+  router.post(
+    '/email-verification/confirm',
+    emailVerificationConfirmLimiter,
+    controller.confirmEmailVerification
+  );
 
   return router;
 }

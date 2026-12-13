@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="focus_shield_accessibility_description">Optional: return from selected apps during a focus session. No screen content is read. End the shield at any time in Livora or its notification.</string>
+    <string name="focus_shield_accessibility_description">Optional: return from selected apps during a focus session. No screen content is read. End the shield inside Livora; its notification deliberately has no end action.</string>
     <string name="lifestyle_widget_description">Your next tasks for today, Focus Shield status and progress.</string>
     <string name="subscription_reminder_channel">Subscription reminders</string>
     <string name="subscription_reminder_title">Subscription reminder</string>

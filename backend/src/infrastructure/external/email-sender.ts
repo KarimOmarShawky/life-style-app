@@ -4,6 +4,8 @@ import { getEnv } from '../../config/env.js';
 
 export interface EmailSender {
   sendPasswordResetEmail(to: string, code: string): Promise<void>;
+  /** Optional capability: email-verification token delivery. */
+  sendEmailVerificationEmail?(to: string, token: string): Promise<void>;
   sendReminderEmail(to: string, subject: string, body: string): Promise<void>;
 }
 
@@ -36,6 +38,17 @@ export class SmtpEmailSender implements EmailSender {
       to,
       'Your Livora App Password Reset Code',
       `Your 6-digit password reset code is: ${code}\n\nThis code expires 15 minutes after it was first generated; a resent code does not extend that window.\nIf you did not request this reset, please ignore this email.`
+    );
+  }
+
+  public async sendEmailVerificationEmail(to: string, token: string): Promise<void> {
+    // The token is the proof of mailbox ownership. No link is built here:
+    // the deep-link/landing UX is a product decision; the app accepts the
+    // token directly until then.
+    await this.sendRaw(
+      to,
+      'Verify your Livora email address',
+      `Your Livora email verification token is: ${token}\n\nThis token expires in 24 hours and can be used once. If you did not create a Livora account, please ignore this email.`
     );
   }
 

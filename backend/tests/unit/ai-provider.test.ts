@@ -315,7 +315,8 @@ describe('AI proxy uses the account locale', () => {
       authenticate,
       rateLimiter: new MemoryRateLimiter(),
       minuteLimit: 100,
-      dailyLimit: 100
+      dailyLimit: 100,
+      egressGuard: async () => undefined
     });
     app.use('/api/v1/ai', successEnvelopeMiddleware, router);
     app.use(globalErrorHandler);

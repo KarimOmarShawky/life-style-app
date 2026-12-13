@@ -253,7 +253,14 @@ function buildTestApp(reports: AiReportsService, ai: AiService) {
   app.use(
     '/api/v1/ai',
     successEnvelopeMiddleware,
-    createAiRouter({ service: ai, authenticate, rateLimiter, minuteLimit: 100, dailyLimit: 100 })
+    createAiRouter({
+      service: ai,
+      authenticate,
+      rateLimiter,
+      minuteLimit: 100,
+      dailyLimit: 100,
+      egressGuard: async () => undefined
+    })
   );
   app.use(globalErrorHandler);
   return app;

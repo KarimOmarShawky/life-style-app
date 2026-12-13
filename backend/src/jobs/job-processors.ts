@@ -89,6 +89,8 @@ export interface PushPolicyStore {
   markDeferred(id: string, until: Date, attemptCount: number): Promise<void>;
   /** Cancels a claimed reminder because the account turned notifications off. */
   markSuppressed(id: string, at: Date, attemptCount: number): Promise<void>;
+  /** Email reminders already sent to the user in [from, to). Optional for older stores. */
+  countSentEmails?(userId: string, from: Date, to: Date): Promise<number>;
 }
 
 export interface RecurringGenerationStore {
@@ -127,6 +129,9 @@ export interface JobClock {
 }
 
 const MAX_REMINDER_ATTEMPTS = 5;
+/** Email-bombing bounds (audit B-02): per account, per dispatch tick and per day. */
+export const MAX_EMAILS_PER_ACCOUNT_PER_TICK = 5;
+export const MAX_EMAILS_PER_ACCOUNT_PER_DAY = 20;
 const RETRY_BACKOFF_MS = 5 * 60_000;
 
 /**
@@ -168,9 +173,50 @@ export async function processReminderDispatch(
 
   const emailsById = await emails.findEmails([...new Set(claimed.map((r) => r.userId))]);
 
+  const emailsSentThisTick = new Map<string, number>();
+  const emailsSentToday = new Map<string, number>();
+
   for (const reminder of claimed) {
     try {
       if (reminder.channel === 'email') {
+        // The email channel previously bypassed every cap that gates
+        // push (audit B-02). Enforce: notifications-off suppresses,
+        // per-tick and per-day per-account caps defer the excess.
+        pushSettings ??= await pushPolicy.loadPushSettings([
+          ...new Set(claimed.map((r) => r.userId))
+        ]);
+        const settings = pushSettings.get(reminder.userId) ?? DEFAULT_PUSH_SETTINGS;
+        if (!settings.preferences.notificationsEnabled) {
+          await pushPolicy.markSuppressed(reminder.id, now, reminder.attemptCount);
+          suppressed += 1;
+          continue;
+        }
+        const tickCount = emailsSentThisTick.get(reminder.userId) ?? 0;
+        let todayCount = emailsSentToday.get(reminder.userId);
+        if (todayCount === undefined) {
+          const dayStart = new Date(now);
+          dayStart.setUTCHours(0, 0, 0, 0);
+          todayCount = pushPolicy.countSentEmails
+            ? await pushPolicy.countSentEmails(
+                reminder.userId,
+                dayStart,
+                new Date(dayStart.getTime() + 24 * 60 * 60 * 1000)
+              )
+            : 0;
+          emailsSentToday.set(reminder.userId, todayCount);
+        }
+        if (
+          tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_TICK ||
+          todayCount + tickCount >= MAX_EMAILS_PER_ACCOUNT_PER_DAY
+        ) {
+          await pushPolicy.markDeferred(
+            reminder.id,
+            new Date(now.getTime() + 60 * 60_000),
+            reminder.attemptCount
+          );
+          deferred += 1;
+          continue;
+        }
         const to = emailsById.get(reminder.userId);
         if (!to) {
           throw new Error('USER_EMAIL_MISSING');
@@ -180,6 +226,7 @@ export async function processReminderDispatch(
           'Livora App Reminder',
           `You have a reminder scheduled for ${reminder.remindAt.toISOString()}.`
         );
+        emailsSentThisTick.set(reminder.userId, tickCount + 1);
       } else if (reminder.channel === 'push') {
         if (!push.isAvailable()) {
           if (push.permanentlyUnavailable) {

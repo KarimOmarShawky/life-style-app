@@ -18,9 +18,10 @@ abstract interface class SessionBoundTokenStore implements TokenStore {
   Future<SessionTokens?> readForSession(bool Function() isCurrent);
   Future<void> writeForSession(SessionTokens tokens, bool Function() isCurrent);
   Future<void> clearForSession(bool Function() isCurrent);
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() isCurrent);
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-      bool Function() isCurrent);
+  Future<bool> clearIfMatches(
+      SessionTokens expected, bool Function() isCurrent);
+  Future<bool> replaceIfMatches(SessionTokens expected,
+      SessionTokens replacement, bool Function() isCurrent);
 }
 
 class StaleCredentialOperation implements Exception {
@@ -38,7 +39,15 @@ class SecureTokenStore implements SessionBoundTokenStore {
   SecureTokenStore({
     FlutterSecureStorage? storage,
     Future<SharedPreferences> Function()? legacyPreferences,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
+  })  : _storage = storage ??
+            const FlutterSecureStorage(
+              // Explicit choice (audit C-07): resetOnError=true means a
+              // corrupted/restored keystore wipes entries and forces
+              // re-login instead of bricking the app. Keys are deliberately
+              // NOT user-auth-bound: token refresh/restore must work without
+              // a biometric prompt; see docs/security/mobile-network.md.
+              aOptions: AndroidOptions(resetOnError: true),
+            ),
         _legacyPreferences = legacyPreferences ?? SharedPreferences.getInstance;
 
   static const storageKey = 'lifestyle.session.v1';
@@ -100,7 +109,8 @@ class SecureTokenStore implements SessionBoundTokenStore {
   Future<void> write(SessionTokens tokens) => _write(tokens, null);
 
   @override
-  Future<void> writeForSession(SessionTokens tokens, bool Function() isCurrent) =>
+  Future<void> writeForSession(
+          SessionTokens tokens, bool Function() isCurrent) =>
       _write(tokens, isCurrent);
 
   Future<void> _write(SessionTokens tokens, bool Function()? valid) =>
@@ -120,8 +130,9 @@ class SecureTokenStore implements SessionBoundTokenStore {
       });
 
   /// Comparison and mutation share one queue slot, but are not platform CAS.
-  Future<bool> _mutateIfMatches(SessionTokens expected, SessionTokens? replacement,
-      bool Function() valid) => _serialized(() async {
+  Future<bool> _mutateIfMatches(SessionTokens expected,
+          SessionTokens? replacement, bool Function() valid) =>
+      _serialized(() async {
         _check(valid);
         await _scrubLegacyPreferences();
         _check(valid);
@@ -157,12 +168,13 @@ class SecureTokenStore implements SessionBoundTokenStore {
       });
 
   @override
-  Future<bool> clearIfMatches(SessionTokens expected, bool Function() isCurrent) =>
+  Future<bool> clearIfMatches(
+          SessionTokens expected, bool Function() isCurrent) =>
       _mutateIfMatches(expected, null, isCurrent);
 
   @override
-  Future<bool> replaceIfMatches(SessionTokens expected, SessionTokens replacement,
-          bool Function() isCurrent) =>
+  Future<bool> replaceIfMatches(SessionTokens expected,
+          SessionTokens replacement, bool Function() isCurrent) =>
       _mutateIfMatches(expected, replacement, isCurrent);
 
   @override

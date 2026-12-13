@@ -395,7 +395,11 @@ describe('PgAiMemoriesRepository', () => {
     expect(listCall![0]).toMatch(/WHERE user_id = \$1 AND status = \$2/);
     expect(listCall![0]).toContain('ORDER BY created_at DESC, id DESC');
     expect(listCall![1]).toEqual(['user-1', 'active', 2]);
-    expect(updateCall![0]).toMatch(/WHERE id = \$1 AND user_id = \$2 AND status <> 'dismissed'/);
+    expect(updateCall![0]).toMatch(
+      /WHERE m\.id = \$1 AND m\.user_id = \$2 AND m\.status <> 'dismissed'/
+    );
+    // D-06: edits require both memory switches, like create.
+    expect(updateCall![0]).toContain('s.memory_enabled AND s.explicit_memory_enabled');
     expect(updateCall![1]).toEqual([ID, 'user-1', null, 'Short']);
     expect(removeCall![0]).toBe('DELETE FROM ai_memory_items WHERE id = $1 AND user_id = $2');
     expect(removeAllCall![0]).toBe('DELETE FROM ai_memory_items WHERE user_id = $1');
@@ -454,7 +458,14 @@ function buildTestApp(memories: AiMemoriesService, ai: AiService) {
   app.use(
     '/api/v1/ai',
     successEnvelopeMiddleware,
-    createAiRouter({ service: ai, authenticate, rateLimiter, minuteLimit: 1, dailyLimit: 1 })
+    createAiRouter({
+      service: ai,
+      authenticate,
+      rateLimiter,
+      minuteLimit: 1,
+      dailyLimit: 1,
+      egressGuard: async () => undefined
+    })
   );
   app.use(globalErrorHandler);
   return app;

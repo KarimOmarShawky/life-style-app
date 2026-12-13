@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:lifestyle_mobile/core/archive/archive_cancellation.dart';
 import 'package:lifestyle_mobile/core/archive/archive_export.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 class AccountArchiveDialog extends StatefulWidget {
   const AccountArchiveDialog(
@@ -19,7 +20,8 @@ class AccountArchiveDialog extends StatefulWidget {
   State<AccountArchiveDialog> createState() => _AccountArchiveDialogState();
 }
 
-class _AccountArchiveDialogState extends State<AccountArchiveDialog> {
+class _AccountArchiveDialogState extends State<AccountArchiveDialog>
+    with SensitiveWindowMixin {
   final _password = TextEditingController();
   PreparedArchive? _prepared;
   bool _acknowledged = false,

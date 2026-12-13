@@ -709,6 +709,9 @@ Future<void> _showSmartQuickAdd(
   var busy = false;
   var ringAsAlarm = false;
   String? error;
+  // The exact text whose AI parse the user has seen in the preview and
+  // confirmed (D-04): an AI result is never turned into a task unseen.
+  String? aiConfirmedForText;
 
   await showDialog<void>(
     context: context,
@@ -743,13 +746,27 @@ Future<void> _showSmartQuickAdd(
               // On-device parsing by default (P0-F2/F4); the AI proxy is
               // used only after the account opted in from Profile.
               var p = parsed ?? SmartTaskParser.parse(rawText);
+              var usedAi = false;
               try {
                 if (await ref.read(aiTaskParsingProvider.notifier).enabledForSession(session)) {
                   session.requireCurrent();
                   p = await SmartTaskParser.parseAsync(rawText, useAi: true, session: session);
+                  usedAi = true;
                 }
               } catch (_) {}
               session.requireCurrent();
+              if (usedAi && aiConfirmedForText != rawText) {
+                // Show the AI parse in the preview and wait for a second,
+                // confirming tap instead of creating the task immediately.
+                if (dialogContext.mounted) {
+                  setDialogState(() {
+                    parsed = p;
+                    aiConfirmedForText = rawText;
+                    busy = false;
+                  });
+                }
+                return;
+              }
 
               final task = await ref.read(tasksRepositoryProvider).createTask(
                     session: session,
@@ -830,6 +847,7 @@ Future<void> _showSmartQuickAdd(
                     onChanged: (val) {
                       setDialogState(() {
                         parsed = SmartTaskParser.parse(val);
+                        aiConfirmedForText = null;
                       });
                     },
                   ),

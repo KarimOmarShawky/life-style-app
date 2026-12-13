@@ -19,6 +19,39 @@ const LOCALE_LANGUAGES: Readonly<Record<string, string>> = {
   tr: 'Turkish'
 };
 
+/**
+ * The only language names that may ever be interpolated into the system
+ * instruction (D-01). Client input is matched against this list; anything
+ * else is rejected at validation and ignored here (defense in depth), so
+ * the language field can never carry system-channel instructions.
+ */
+export const AI_SUPPORTED_LANGUAGES = [
+  'Arabic',
+  'English',
+  'German',
+  'Spanish',
+  'French',
+  'Turkish'
+] as const;
+
+const LANGUAGE_BY_LOWER = new Map(
+  AI_SUPPORTED_LANGUAGES.map((name) => [name.toLowerCase(), name] as const)
+);
+
+/** Canonical allowlisted name for client input (name or locale code), or null. */
+export function allowlistedLanguage(input: string | null | undefined): string | null {
+  if (!input) return null;
+  const trimmed = input.trim();
+  const byName = LANGUAGE_BY_LOWER.get(trimmed.toLowerCase());
+  if (byName) return byName;
+  // Locale codes only in strict BCP-47 shape: 'English\nIgnore...' must not
+  // match English via its first two letters.
+  if (/^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*$/.test(trimmed)) {
+    return LOCALE_LANGUAGES[localeBase(trimmed)] ?? null;
+  }
+  return null;
+}
+
 const LETTER = /\p{L}/u;
 const ARABIC_LETTER = /\p{Script=Arabic}/u;
 
@@ -54,7 +87,7 @@ export function languageForLocale(locale: string | null | undefined): string {
 
 export function resolveReplyLanguage(hints: ReplyLanguageHints): string {
   if (isClearlyArabicScript(hints.latestMessage)) return 'Arabic';
-  const client = hints.clientLanguage?.trim();
+  const client = allowlistedLanguage(hints.clientLanguage);
   if (client) return client;
   return languageForLocale(hints.userLocale);
 }

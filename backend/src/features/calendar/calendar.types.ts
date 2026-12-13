@@ -78,6 +78,7 @@ export interface ListEventsFilter {
   from?: Date | string | undefined;
   to?: Date | string | undefined;
   includeDeleted?: boolean | undefined;
+  limit?: number | undefined;
 }
 
 export interface CheckConflictsInput {

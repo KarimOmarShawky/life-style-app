@@ -14,3 +14,8 @@ docs
 scripts
 backend/tests
 *.log
+**/*.keystore
+**/*.jks
+**/key.properties
+**/google-services.json
+**/*.pem

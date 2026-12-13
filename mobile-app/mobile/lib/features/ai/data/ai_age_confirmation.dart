@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:lifestyle_mobile/features/ai/data/ai_settings_client.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 
@@ -28,6 +29,26 @@ class AiAgeConfirmationStore {
   }
 }
 
+/// Accounts whose 18+ confirmation this process already recorded on the
+/// server, so the PATCH is not repeated on every AI entry point.
+final Set<String> _ageRecordedOnServer = <String>{};
+
+/// Best-effort server record of the 18+ confirmation (D-05): AI egress is
+/// denied server-side until it is stored. Failure (offline, older server)
+/// leaves the local confirmation in place and retries next time.
+Future<void> _recordAgeOnServer(
+    WidgetRef ref, String? userId, bool Function() valid) async {
+  if (userId == null || _ageRecordedOnServer.contains(userId) || !valid()) {
+    return;
+  }
+  try {
+    await ref.read(aiSettingsClientProvider).confirmAge();
+    if (valid()) _ageRecordedOnServer.add(userId);
+  } on Object {
+    // Retried on the next AI entry point.
+  }
+}
+
 Future<String?> _currentUserId(WidgetRef ref) async {
   try {
     return (await ref.read(authProvider.future))?.id;
@@ -46,6 +67,9 @@ Future<bool> ensureAiAgeConfirmed(BuildContext context, WidgetRef ref,
   final userId = await _currentUserId(ref);
   if (!valid()) return false;
   if (userId != null && await AiAgeConfirmationStore.isConfirmed(userId)) {
+    // Accounts that confirmed before the server record existed still need
+    // it stored, or the server gate would deny their AI requests.
+    await _recordAgeOnServer(ref, userId, valid);
     return valid();
   }
   if (!valid() || !context.mounted) return false;
@@ -73,6 +97,7 @@ Future<bool> ensureAiAgeConfirmed(BuildContext context, WidgetRef ref,
     if (userId != null && valid()) {
       await AiAgeConfirmationStore.confirm(userId, sessionIsCurrent: valid);
     }
+    await _recordAgeOnServer(ref, userId, valid);
     return valid();
   }
   if (answer == false) {

@@ -46,7 +46,7 @@ export class AuthService {
     private readonly passwordHasher: PasswordHasher,
     private readonly tokenService: TokenService,
     private readonly otpStore: OtpStore,
-    emailSender: EmailSender,
+    private readonly emailSender: EmailSender,
     private readonly auditLogger: AuditLogger,
     resetOptions?: ResetDispatcherOptions,
     resetProcessor?: PasswordResetProcessor
@@ -140,6 +140,14 @@ export class AuthService {
         userAgent: meta?.userAgent
       });
 
+      if (getEnv().REQUIRE_EMAIL_VERIFICATION) {
+        // Best effort: the account exists; the user can re-request from the
+        // authenticated endpoint if delivery fails.
+        await this.issueEmailVerification(user.id, user.email).catch(() => {
+          logger.warn('Email verification could not be issued at registration');
+        });
+      }
+
       // Sign Access Token
       const signedAccess = await this.tokenService.signAccessToken({
         sub: user.id,
@@ -167,7 +175,16 @@ export class AuthService {
       }
       const pgErr = err as { code?: string };
       if (pgErr.code === '23505') {
-        throw AppError.conflict('EMAIL_ALREADY_REGISTERED', 'Email address is already registered');
+        // Generic duplicate response (enumeration / pre-hijacking audit):
+        // never confirm that this exact email already has an account. The
+        // status still differs from a successful registration because a
+        // session is issued on success; fully indistinguishable responses
+        // require the verification-first flow (REQUIRE_EMAIL_VERIFICATION
+        // plus no session until verified), which is a product decision.
+        throw AppError.conflict(
+          'REGISTRATION_FAILED',
+          'Unable to register with these details. If you already have an account, try signing in or resetting your password.'
+        );
       }
       throw err;
     } finally {
@@ -209,6 +226,25 @@ export class AuthService {
 
     if (user.status === 'disabled') {
       throw AppError.forbidden('Account has been disabled by an administrator', 'ACCOUNT_DISABLED');
+    }
+
+    if (getEnv().REQUIRE_EMAIL_VERIFICATION && !user.email_verified_at) {
+      throw new AppError({
+        httpStatus: 403,
+        code: 'EMAIL_NOT_VERIFIED',
+        safeMessage: 'Please verify your email address before signing in.'
+      });
+    }
+
+    // Transparent cost upgrade (B-10): rehash below-cost hashes while the
+    // plaintext is available. Best effort; never blocks a valid login.
+    if (this.passwordHasher.needsRehash?.(user.password_hash)) {
+      try {
+        const upgraded = await this.passwordHasher.hash(input.password);
+        await this.repo.updateUserPassword(user.id, upgraded);
+      } catch {
+        logger.warn('Password hash upgrade failed; keeping existing hash');
+      }
     }
 
     const client = await this.pool.connect();
@@ -298,6 +334,66 @@ export class AuthService {
     } finally {
       client.release(discardClient);
     }
+  }
+
+  /**
+   * Issue (or re-issue) an email-verification token for the signed-in
+   * account and mail it. Already-verified accounts get the same success
+   * response with no mail sent, so the endpoint is not an oracle.
+   */
+  public async requestEmailVerification(userId: string): Promise<void> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) throw AppError.unauthenticated('Authentication required', 'UNAUTHENTICATED');
+    if (user.email_verified_at) return;
+    await this.issueEmailVerification(user.id, user.email);
+  }
+
+  public async confirmEmailVerification(token: string, meta?: RequestMeta): Promise<void> {
+    if (!this.repo.consumeEmailVerificationToken) {
+      throw AppError.serviceUnavailable('Email verification is not available yet');
+    }
+    let userId: string | null;
+    try {
+      userId = await this.repo.consumeEmailVerificationToken(hashRefreshToken(token));
+    } catch (err) {
+      if ((err as { code?: string }).code === '42P01') {
+        throw AppError.serviceUnavailable('Email verification is not available yet');
+      }
+      throw err;
+    }
+    if (!userId) {
+      throw new AppError({
+        httpStatus: 400,
+        code: 'INVALID_OR_EXPIRED_CODE',
+        safeMessage: 'Verification token is invalid or expired'
+      });
+    }
+    await this.auditLogger.log({
+      actorType: 'user',
+      actorUserId: userId,
+      eventType: 'auth.email_verified',
+      outcome: 'success',
+      requestId: meta?.requestId,
+      ip: meta?.ip,
+      userAgent: meta?.userAgent
+    });
+  }
+
+  private async issueEmailVerification(userId: string, email: string): Promise<void> {
+    if (!this.repo.replaceEmailVerificationToken || !this.emailSender.sendEmailVerificationEmail) {
+      throw AppError.serviceUnavailable('Email verification is not available yet');
+    }
+    const { rawToken, tokenHash } = generateRefreshToken();
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    try {
+      await this.repo.replaceEmailVerificationToken(userId, tokenHash, expiresAt);
+    } catch (err) {
+      if ((err as { code?: string }).code === '42P01') {
+        throw AppError.serviceUnavailable('Email verification is not available yet');
+      }
+      throw err;
+    }
+    await this.emailSender.sendEmailVerificationEmail(email, rawToken);
   }
 
   public async refresh(refreshToken: string, meta?: RequestMeta): Promise<TokensDto> {

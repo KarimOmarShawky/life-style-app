@@ -26,7 +26,10 @@ export type AiMemoryCreateResult =
   | { available: true; outcome: 'limit' };
 
 export type AiMemoryUpdateResult =
-  AiMemoriesUnavailable | { available: true; item: AiMemoryItem | null };
+  | AiMemoriesUnavailable
+  | { available: true; item: AiMemoryItem | null }
+  /** Memory switches are off: edits are refused, not silently stored (D-06). */
+  | { available: true; outcome: 'disabled' };
 
 export type AiMemoryDeleteResult = AiMemoriesUnavailable | { available: true; deleted: number };
 

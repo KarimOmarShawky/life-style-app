@@ -61,6 +61,9 @@ export class AiMemoriesService {
   ): Promise<AiMemoryItem> {
     const result = await this.repo.update(userId, id, patch);
     if (!result.available) throw memoryUnavailable();
+    if ('outcome' in result) {
+      throw AppError.forbidden('Turn on assistant memory to edit memories.', 'AI_MEMORY_DISABLED');
+    }
     if (!result.item) throw AppError.notFound('Memory not found');
     return result.item;
   }

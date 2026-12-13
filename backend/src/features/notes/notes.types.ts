@@ -66,4 +66,5 @@ export interface ListNotesFilter {
   habitId?: string | undefined;
   eventId?: string | undefined;
   includeDeleted?: boolean | undefined;
+  limit?: number | undefined;
 }

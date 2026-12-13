@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lifestyle_mobile/features/ai/data/ai_age_confirmation.dart';
 import 'package:lifestyle_mobile/features/ai/data/ai_reports_client.dart';
@@ -14,6 +13,7 @@ import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'focus_shield_provider.dart';
 import 'focus_shield_models.dart';
 import 'routine_and_weekly_models.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 class WeeklyReviewScreen extends ConsumerStatefulWidget {
   const WeeklyReviewScreen({super.key});
@@ -166,8 +166,9 @@ class _WeeklyReviewScreenState extends ConsumerState<WeeklyReviewScreen> {
               IconButton(
                   onPressed: _metrics == null
                       ? null
-                      : () => Clipboard.setData(ClipboardData(
-                          text: '${_metrics!.report()}\n\n${_coaching ?? ''}')),
+                      : () => SensitiveWindow.copySensitive(
+                          '${_metrics!.report()}\n\n${_coaching ?? ''}',
+                          clearAfter: const Duration(minutes: 5)),
                   icon: const Icon(Icons.copy),
                   tooltip: AppLocalizations.of(context).tr('weeklyCopy'))
             ]),

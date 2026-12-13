@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from '../../infrastructure/database/postgres/kysely.js';
 import { AppError } from '../../core/errors/app-error.js';
+import { signCursor, verifyCursor } from '../../core/pagination/cursor-signing.js';
 import type { SubscriptionRepository } from './subscription.repository.js';
 import type {
   CategoryEntity,
@@ -63,14 +64,15 @@ function invalidMoneyCursor(): never {
 }
 
 function decodeMoneyCursor(cursor: string, sort: 'date' | 'amount'): [string, string] {
-  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) invalidMoneyCursor();
+  const payload = verifyCursor(cursor);
+  if (payload === null || !/^[A-Za-z0-9_-]+$/.test(payload)) invalidMoneyCursor();
   let decoded: string;
   try {
-    decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+    decoded = Buffer.from(payload!, 'base64url').toString('utf8');
   } catch {
     return invalidMoneyCursor();
   }
-  if (Buffer.from(decoded, 'utf8').toString('base64url') !== cursor) {
+  if (Buffer.from(decoded, 'utf8').toString('base64url') !== payload) {
     return invalidMoneyCursor();
   }
   const parts = decoded.split('|');
@@ -195,9 +197,28 @@ export class PgSubscriptionRepository implements SubscriptionRepository {
 
   async createSubscription(
     userId: string,
-    input: CreateSubscriptionInput
+    input: CreateSubscriptionInput,
+    maxActiveSubscriptions?: number | undefined
   ): Promise<SubscriptionEntity> {
     return this.db.transaction().execute(async (trx) => {
+      if (maxActiveSubscriptions !== undefined) {
+        // Same quota-race fix as notes: lock + count inside the tx.
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${'subscriptions-quota:' + userId}))`.execute(
+          trx
+        );
+        const counted = await trx
+          .selectFrom('subscriptions')
+          .select((eb) => eb.fn.countAll<number>().as('count'))
+          .where('user_id', '=', userId)
+          .where('deleted_at', 'is', null)
+          .executeTakeFirst();
+        if (Number(counted?.count ?? 0) >= maxActiveSubscriptions) {
+          throw AppError.conflict(
+            'QUOTA_EXCEEDED',
+            `Subscriptions quota exceeded (max ${maxActiveSubscriptions} active subscriptions)`
+          );
+        }
+      }
       await assertCreateCategory(trx, userId, input.categoryId, 'expense');
       const row = (await trx
         .insertInto('subscriptions')
@@ -273,7 +294,7 @@ export class PgSubscriptionRepository implements SubscriptionRepository {
     if (hasMore && items.length > 0) {
       const last = items[items.length - 1]!;
       const dateVal = formatDateOnly(last.next_billing_date) ?? '';
-      nextCursor = Buffer.from(`${dateVal}|${last.id}`, 'utf8').toString('base64url');
+      nextCursor = signCursor(Buffer.from(`${dateVal}|${last.id}`, 'utf8').toString('base64url'));
     }
 
     return {

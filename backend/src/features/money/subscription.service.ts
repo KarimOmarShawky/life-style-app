@@ -72,10 +72,11 @@ export class SubscriptionService {
         input.billingInterval ?? 1
       );
 
-    const sub = await this.subscriptionRepository.createSubscription(userId, {
-      ...input,
-      nextBillingDate: initialNextBilling
-    });
+    const sub = await this.subscriptionRepository.createSubscription(
+      userId,
+      { ...input, nextBillingDate: initialNextBilling },
+      MAX_SUBSCRIPTIONS_PER_USER
+    );
 
     return toSubscriptionDto(sub, userToday);
   }

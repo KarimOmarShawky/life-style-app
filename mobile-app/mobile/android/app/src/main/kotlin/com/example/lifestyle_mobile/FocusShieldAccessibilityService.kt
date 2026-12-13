@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.view.accessibility.AccessibilityEvent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 class FocusShieldAccessibilityService : AccessibilityService() {
     private val engine = ShieldDecisionEngine()
@@ -20,7 +21,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     // invalidated by the preferences listener the moment anything
     // (start, stop, bypass, attempt) writes it, so the hot path is a
     // field read while expiry is still evaluated from the cached
-    // endTimestamp on each event.
+    // monotonic elapsedEndMs on each event.
     private var cachedState: ShieldSessionState? = null
     private val prefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -110,7 +111,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             sessionId = currentId
             applyPackageFilter()
         }
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime() // monotonic: wall-clock shifts cannot end the session
         if (!engine.shouldBlock(packageName, now, state, lastEvents[packageName])) {
             // Debounce counting/navigation, not safety: a rapid second launch
             // must not remain in a blocked app until another window event.
@@ -169,14 +170,14 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         @Volatile
         private var instance: FocusShieldAccessibilityService? = null
         private val handler = Handler(Looper.getMainLooper())
-        fun scheduleBypassRecheck(packageName: String, untilMs: Long) {
+        fun scheduleBypassRecheck(packageName: String, untilElapsedMs: Long) {
             handler.postDelayed({
                 val service = instance
                 if (service != null && service.foregroundPackage == packageName) {
                     val state = FocusShieldSessionStore(service).current()
-                    if (state.tempBypassPackage == packageName && state.tempBypassUntilMs == untilMs) service.enforcePackage(packageName)
+                    if (state.tempBypassPackage == packageName && state.tempBypassUntilElapsedMs == untilElapsedMs) service.enforcePackage(packageName)
                 }
-            }, (untilMs - System.currentTimeMillis()).coerceAtLeast(0))
+            }, (untilElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         }
     }
 }

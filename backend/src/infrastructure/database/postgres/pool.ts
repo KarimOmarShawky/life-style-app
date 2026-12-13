@@ -40,30 +40,56 @@ export function getPgPool(): pg.Pool {
   return pool;
 }
 
-export async function checkPgHealth(timeoutMs = 1000): Promise<boolean> {
-  const currentPool = getPgPool();
+export async function checkPgHealth(
+  timeoutMs = 1000,
+  poolOverride?: Pick<pg.Pool, 'connect'>
+): Promise<boolean> {
+  const currentPool = poolOverride ?? getPgPool();
+  // The connect() promise must always be settled into a release: if the
+  // deadline wins and the connection arrives later, releasing it then is
+  // the difference between a slow probe and a permanently leaked pool
+  // slot (audit MED-7: ~10 unauthenticated probes exhausted the pool).
+  const connectPromise = currentPool.connect();
+  let client: pg.PoolClient | undefined;
+  let timer: NodeJS.Timeout | undefined;
   try {
-    const client = await Promise.race([
-      currentPool.connect(),
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('PostgreSQL connection timeout')), timeoutMs)
-      )
+    client = await Promise.race([
+      connectPromise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('PostgreSQL connection timeout')), timeoutMs);
+      })
     ]);
+  } catch (err) {
+    connectPromise.then(
+      (lateClient) => lateClient.release(),
+      () => undefined
+    );
+    logger.warn('PostgreSQL health check probe failed', { ...summarizeErrorForLog(err) });
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 
+  try {
+    let queryTimer: NodeJS.Timeout | undefined;
     try {
+      const queryPromise = client.query('SELECT 1');
+      queryPromise.catch(() => undefined);
       await Promise.race([
-        client.query('SELECT 1'),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('PostgreSQL query timeout')), timeoutMs)
-        )
+        queryPromise,
+        new Promise<never>((_, reject) => {
+          queryTimer = setTimeout(() => reject(new Error('PostgreSQL query timeout')), timeoutMs);
+        })
       ]);
       return true;
     } finally {
-      client.release();
+      if (queryTimer) clearTimeout(queryTimer);
     }
   } catch (err) {
     logger.warn('PostgreSQL health check probe failed', { ...summarizeErrorForLog(err) });
     return false;
+  } finally {
+    client.release();
   }
 }
 

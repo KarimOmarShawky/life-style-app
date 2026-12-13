@@ -82,6 +82,10 @@ function validTimezone(timezone: string): string {
 }
 
 export class AnalyticsService {
+  // Per-user summary cache (load audit: ~77 queries/request, responses
+  // change slowly). 60s TTL, bounded size, keyed by user+timezone+range.
+  private readonly cache = new Map<string, { value: AnalyticsSummary; expiresAt: number }>();
+
   constructor(
     private readonly db: Kysely<DatabaseSchema>,
     private readonly tasks: TaskReader,
@@ -91,6 +95,25 @@ export class AnalyticsService {
   ) {}
 
   public async getSummary(
+    userId: string,
+    timezoneInput: string,
+    rangeDays: number
+  ): Promise<AnalyticsSummary> {
+    const cacheKey = `${userId}:${timezoneInput}:${rangeDays}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && this.clock.now().getTime() < cached.expiresAt) {
+      return cached.value;
+    }
+    const summary = await this.computeSummary(userId, timezoneInput, rangeDays);
+    if (this.cache.size >= 1000) {
+      const oldest = this.cache.keys().next();
+      if (!oldest.done) this.cache.delete(oldest.value);
+    }
+    this.cache.set(cacheKey, { value: summary, expiresAt: this.clock.now().getTime() + 60_000 });
+    return summary;
+  }
+
+  private async computeSummary(
     userId: string,
     timezoneInput: string,
     rangeDays: number
@@ -243,13 +266,25 @@ export class AnalyticsService {
     if (rangeDays <= 31) {
       let dueTotal = 0;
       let doneTotal = 0;
-      for (let index = 0; index < rangeDays; index += 1) {
-        const date = addDaysToDateString(from, index);
-        const dayHabits = await this.habits.listForDay(userId, date);
-        for (const habit of dayHabits) {
-          if (habit.dueOn) {
+      if (this.habits.listForRange) {
+        // Two queries for the whole range instead of two per day.
+        const rangeHabits = await this.habits.listForRange(userId, from, today);
+        for (const habit of rangeHabits) {
+          const done = new Set(habit.doneDates);
+          for (const dueDate of habit.dueDates) {
             dueTotal += 1;
-            if (habit.completedOn) doneTotal += 1;
+            if (done.has(dueDate)) doneTotal += 1;
+          }
+        }
+      } else {
+        for (let index = 0; index < rangeDays; index += 1) {
+          const date = addDaysToDateString(from, index);
+          const dayHabits = await this.habits.listForDay(userId, date);
+          for (const habit of dayHabits) {
+            if (habit.dueOn) {
+              dueTotal += 1;
+              if (habit.completedOn) doneTotal += 1;
+            }
           }
         }
       }

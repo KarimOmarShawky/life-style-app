@@ -16,6 +16,7 @@ class AiSettingsSnapshot {
     required this.available,
     this.memoryEnabled = false,
     this.explicitMemoryEnabled = false,
+    this.ageConfirmed = false,
   });
 
   /// Parses the `GET` / `PATCH /ai/settings` view. Throws a
@@ -35,6 +36,7 @@ class AiSettingsSnapshot {
           available: available,
           memoryEnabled: settings['memoryEnabled'] == true,
           explicitMemoryEnabled: settings['explicitMemoryEnabled'] == true,
+          ageConfirmed: settings['ageConfirmedAt'] is String,
         );
       }
     }
@@ -56,6 +58,10 @@ class AiSettingsSnapshot {
 
   /// New notes may be saved (AI-3); the app sets it with [memoryEnabled].
   final bool explicitMemoryEnabled;
+
+  /// The server has the account's 18+ confirmation recorded (D-05). AI
+  /// egress is denied server-side until this and the consent are stored.
+  final bool ageConfirmed;
 
   /// True when both memory switches are on: notes are used and can be saved.
   bool get memoryOn => available && memoryEnabled && explicitMemoryEnabled;
@@ -95,6 +101,9 @@ abstract interface class AiSettingsClient {
 
   /// Turns assistant memory on or off: both memory switches together (AI-3).
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled);
+
+  /// Records the account's 18+ confirmation on the server (D-05).
+  Future<AiSettingsSnapshot> confirmAge();
 }
 
 class ApiAiSettingsClient implements AiSettingsClient {
@@ -113,13 +122,14 @@ class ApiAiSettingsClient implements AiSettingsClient {
           'ai/settings',
           body: const <String, Object?>{
             'egressConsentVersion': aiEgressConsentVersion,
+            'ageConfirmed': true,
           },
         ),
       );
 
   @override
   Future<AiSettingsSnapshot> grantConsentForSession(
-      bool Function() sessionIsCurrent) async =>
+          bool Function() sessionIsCurrent) async =>
       AiSettingsSnapshot.fromJson(await _api.request(
         'PATCH',
         'ai/settings',
@@ -135,6 +145,14 @@ class ApiAiSettingsClient implements AiSettingsClient {
         await _api.patch(
           'ai/settings',
           body: const <String, Object?>{'egressConsentVersion': null},
+        ),
+      );
+
+  @override
+  Future<AiSettingsSnapshot> confirmAge() async => AiSettingsSnapshot.fromJson(
+        await _api.patch(
+          'ai/settings',
+          body: const <String, Object?>{'ageConfirmed': true},
         ),
       );
 

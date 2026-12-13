@@ -24,39 +24,64 @@ class FocusShieldSessionStore(context: Context) {
     private val prefs = this.context.getSharedPreferences("focus_shield_prefs", Context.MODE_PRIVATE)
 
     fun current(now: Long = System.currentTimeMillis()): ShieldSessionState = synchronized(lock) {
+        // Clock policy (audit C-01): within one boot, expiry is decided ONLY
+        // by the monotonic elapsedRealtime anchor; the wall clock is never
+        // consulted, so shifting it in Settings (an allowlisted package)
+        // can neither end nor extend the session. elapsedRealtime resets on
+        // reboot, so a boot-count change falls back to the persisted
+        // wall-clock end, capped at the original duration (see
+        // ShieldDecisionEngine.resolveClock for the residual case).
+        var remainingMs = 0L
         if (prefs.getBoolean("active", false) && prefs.contains("elapsedEnd")) {
             val elapsed = SystemClock.elapsedRealtime()
             val boot = Settings.Global.getInt(context.contentResolver, "boot_count", -1)
-            val expectedWall = prefs.getLong("endTimestampMs", 0) - (prefs.getLong("elapsedEnd", 0) - elapsed)
-            if (boot != prefs.getInt("bootCount", -1) || elapsed < prefs.getLong("elapsedStart", 0)) {
-                // Reboot survival: the session is persisted (packages + wall
-                // end). If the end is still ahead, rebase the elapsed anchors
-                // to this boot and keep enforcing; only an already-expired
-                // session is cleared. Never resurrect an expired session.
-                if (ShieldDecisionEngine.survivesReboot(prefs.getLong("endTimestampMs", 0), now)) {
+            val sameBoot = boot == prefs.getInt("bootCount", -1) &&
+                elapsed >= prefs.getLong("elapsedStart", 0)
+            val resolution = ShieldDecisionEngine.resolveClock(
+                sameBoot = sameBoot,
+                elapsedNowMs = elapsed,
+                elapsedEndMs = prefs.getLong("elapsedEnd", 0),
+                wallNowMs = now,
+                wallEndMs = prefs.getLong("endTimestampMs", 0),
+                durationMs = prefs.getLong("durationMs", 0),
+            )
+            when (resolution.decision) {
+                ShieldClockDecision.EXPIRED -> stop("expired")
+                ShieldClockDecision.ACTIVE -> remainingMs = resolution.remainingMs
+                ShieldClockDecision.REBASE_AFTER_REBOOT -> {
+                    // Reboot survival: rebase the monotonic anchors to this
+                    // boot and keep enforcing; never resurrect an expired
+                    // session (EXPIRED above) and never extend past the
+                    // original duration (cap inside resolveClock).
+                    remainingMs = resolution.remainingMs
                     prefs.edit()
                         .putLong("elapsedStart", elapsed)
-                        .putLong("elapsedEnd", elapsed + prefs.getLong("endTimestampMs", 0) - now)
+                        .putLong("elapsedEnd", elapsed + remainingMs)
+                        .putLong("endTimestampMs", now + remainingMs)
                         .putInt("bootCount", boot)
                         .remove("tempBypassPackage").putLong("tempBypassUntilMs", 0)
+                        .putLong("tempBypassUntilElapsedMs", 0)
                         .commit()
-                    scheduleExpiration(prefs.getLong("endTimestampMs", 0))
-                    postNotification(prefs.getLong("endTimestampMs", 0))
-                } else {
-                    stop("expired")
+                    scheduleExpiration(now + remainingMs, elapsed + remainingMs)
+                    postNotification(now + remainingMs)
                 }
-            } else if (kotlin.math.abs(now - expectedWall) > 120000) {
-                stop("clock_changed")
-            } else if (elapsed >= prefs.getLong("elapsedEnd", 0)) {
-                stop("expired")
             }
         }
-        if (prefs.getBoolean("active", false) && now >= prefs.getLong("endTimestampMs", 0)) stop("expired")
+        val active = prefs.getBoolean("active", false)
+        val elapsedNow = SystemClock.elapsedRealtime()
+        val bypassUntilElapsed = prefs.getLong("tempBypassUntilElapsedMs", 0)
         ShieldSessionState(
-            active = prefs.getBoolean("active", false), endTimestampMs = prefs.getLong("endTimestampMs", 0),
+            active = active,
+            // Display end rebased onto today's wall clock so countdowns and
+            // notification durations stay correct after a clock shift.
+            endTimestampMs = if (active && remainingMs > 0) now + remainingMs
+                else prefs.getLong("endTimestampMs", 0),
+            elapsedEndMs = prefs.getLong("elapsedEnd", 0),
             blockedPackages = prefs.getStringSet("blockedPackages", emptySet())!!.toSet(),
             allowlistedPackages = safePackages(), tempBypassPackage = prefs.getString("tempBypassPackage", null),
-            tempBypassUntilMs = prefs.getLong("tempBypassUntilMs", 0),
+            tempBypassUntilMs = if (bypassUntilElapsed > elapsedNow)
+                now + (bypassUntilElapsed - elapsedNow) else prefs.getLong("tempBypassUntilMs", 0),
+            tempBypassUntilElapsedMs = bypassUntilElapsed,
         )
     }
     /** BOOT_COMPLETED / service reconnect: re-arm a still-active session
@@ -65,7 +90,7 @@ class FocusShieldSessionStore(context: Context) {
     fun rearmAfterBoot(): Boolean = synchronized(lock) {
         val state = current()
         if (!state.active) return@synchronized false
-        scheduleExpiration(state.endTimestampMs)
+        scheduleExpiration(state.endTimestampMs, state.elapsedEndMs)
         postNotification(state.endTimestampMs)
         refreshWidget()
         true
@@ -82,9 +107,12 @@ class FocusShieldSessionStore(context: Context) {
         require(id.isNotBlank() && end > System.currentTimeMillis() && end <= System.currentTimeMillis() + 24 * 60 * 60 * 1000) { "Invalid session duration" }
         require(packages.isNotEmpty()) { "No blocked applications selected" }
         check(!current().active) { "A shield session is already active" }
+        val wallNow = System.currentTimeMillis()
+        val elapsedNow = SystemClock.elapsedRealtime()
         val saved = prefs.edit().putBoolean("active", true).putString("sessionId", id).putString("taskTitle", title.take(300))
-            .putLong("elapsedStart", SystemClock.elapsedRealtime())
-            .putLong("elapsedEnd", SystemClock.elapsedRealtime() + end - System.currentTimeMillis())
+            .putLong("elapsedStart", elapsedNow)
+            .putLong("elapsedEnd", elapsedNow + end - wallNow)
+            .putLong("durationMs", end - wallNow)
             .putInt("bootCount", Settings.Global.getInt(context.contentResolver, "boot_count", -1))
             .putLong("endTimestampMs", end).putStringSet("blockedPackages", packages.toSet())
             .putStringSet("allowlistedPackages", safePackages()).remove("tempBypassPackage")
@@ -99,7 +127,7 @@ class FocusShieldSessionStore(context: Context) {
             throw IllegalStateException("Could not persist shield session")
         }
         try {
-            scheduleExpiration(end)
+            scheduleExpiration(end, elapsedNow + end - wallNow)
             postNotification(end)
             refreshWidget()
         } catch (error: RuntimeException) {
@@ -109,7 +137,7 @@ class FocusShieldSessionStore(context: Context) {
     }
     fun stop(reason: String = "manual") = synchronized(lock) {
         if (!prefs.getBoolean("active", false)) return@synchronized
-        val saved = prefs.edit().putBoolean("active", false).remove("tempBypassPackage").putLong("tempBypassUntilMs", 0)
+        val saved = prefs.edit().putBoolean("active", false).remove("tempBypassPackage").putLong("tempBypassUntilMs", 0).putLong("tempBypassUntilElapsedMs", 0)
             .putString("endReason", reason)
             .putInt("manualBypassesCount", prefs.getInt("manualBypassesCount", 0) + if (reason == "manual") 1 else 0).commit()
         expiryHandler.removeCallbacksAndMessages(null)
@@ -142,19 +170,26 @@ class FocusShieldSessionStore(context: Context) {
         snapshot()
     }
     fun grantTemporaryBypass(packageName: String) = synchronized(lock) {
-        check(current().active) { "No active session" }
+        val state = current()
+        check(state.active) { "No active session" }
+        // Only a package this session actually blocks may be bypassed.
+        check(packageName in state.blockedPackages && packageName !in state.allowlistedPackages) {
+            "Package is not blocked by this session"
+        }
         val until = System.currentTimeMillis() + 60000
+        val untilElapsed = SystemClock.elapsedRealtime() + 60000
         val previousBypasses = prefs.getInt("manualBypassesCount", 0)
         val saved = prefs.edit().putString("tempBypassPackage", packageName)
-            .putLong("tempBypassUntilMs", until)
+            .putLong("tempBypassUntilMs", until).putLong("tempBypassUntilElapsedMs", untilElapsed)
             .putInt("manualBypassesCount", previousBypasses + 1).commit()
         if (!saved) {
             // Do not leave the failed bypass active in the in-memory snapshot.
             prefs.edit().remove("tempBypassPackage").putLong("tempBypassUntilMs", 0)
+                .putLong("tempBypassUntilElapsedMs", 0)
                 .putInt("manualBypassesCount", previousBypasses).commit()
             throw IllegalStateException("Could not persist shield bypass")
         }
-        FocusShieldAccessibilityService.scheduleBypassRecheck(packageName, until)
+        FocusShieldAccessibilityService.scheduleBypassRecheck(packageName, untilElapsed)
     }
     fun safePackages(): Set<String> {
         val packages = ShieldDecisionEngine.SAFE_PACKAGES.toMutableSet()
@@ -169,20 +204,23 @@ class FocusShieldSessionStore(context: Context) {
         Intent(context, FocusShieldStopReceiver::class.java).setAction(ACTION_EXPIRE),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun scheduleExpiration(end: Long) {
+    private fun scheduleExpiration(endWallMs: Long, elapsedEndMs: Long) {
+        // ELAPSED_REALTIME_WAKEUP, not RTC: a wall-clock shift must not fire
+        // (or postpone) expiry. endWallMs is only for the notification.
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
             try {
-                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, expiryIntent())
+                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedEndMs, expiryIntent())
             } catch (_: SecurityException) {
-                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, expiryIntent())
+                alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedEndMs, expiryIntent())
             }
         } else {
             // Safety is still enforced synchronously on EVERY service event.
-            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, expiryIntent())
+            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedEndMs, expiryIntent())
         }
         expiryHandler.removeCallbacksAndMessages(null)
-        expiryHandler.postDelayed({ current(); refreshWidget() }, (end - System.currentTimeMillis()).coerceAtLeast(0))
+        expiryHandler.postDelayed({ current(); refreshWidget() },
+            (elapsedEndMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
     }
     private fun postNotification(end: Long) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

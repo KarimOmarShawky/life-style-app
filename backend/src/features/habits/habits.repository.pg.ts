@@ -1,3 +1,4 @@
+import { signCursor } from '../../core/pagination/cursor-signing.js';
 import { decodeCreatedAtCursor } from '../../core/http/created-at-cursor.js';
 /**
  * src/features/habits/habits.repository.pg.ts
@@ -288,7 +289,7 @@ export class PgHabitsRepository implements HabitsRepository {
         id: lastItem.id,
         createdAt: lastItem.created_at_cursor
       };
-      nextCursor = Buffer.from(JSON.stringify(payload)).toString('base64');
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
     }
 
     const paired = items
@@ -348,9 +349,12 @@ export class PgHabitsRepository implements HabitsRepository {
       .where('user_id', '=', userId)
       .where('habit_id', '=', habitId);
 
-    if (from) {
-      query = query.where('checkin_date', '>=', from);
-    }
+    // Streak computation is capped to ~10 years of scheduled dates
+    // (streaks-engine MAX_SCHEDULED_DATES); loading older checkins is
+    // unbounded work for poisoned/ancient habits (audit B-01, load F).
+    const effectiveFrom =
+      from ?? new Date(Date.now() - 3665 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    query = query.where('checkin_date', '>=', effectiveFrom);
     if (to) {
       query = query.where('checkin_date', '<=', to);
     }
@@ -359,15 +363,23 @@ export class PgHabitsRepository implements HabitsRepository {
     return rows as unknown as HabitCheckinRow[];
   }
 
-  async getAllCheckinsForHabits(userId: string, habitIds: string[]): Promise<HabitCheckinRow[]> {
+  async getAllCheckinsForHabits(
+    userId: string,
+    habitIds: string[],
+    fromDate?: string
+  ): Promise<HabitCheckinRow[]> {
     if (habitIds.length === 0) return [];
 
+    const effectiveFrom =
+      fromDate ?? new Date(Date.now() - 3665 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const rows = await this.db
       .selectFrom('habit_checkins')
       .selectAll()
       .where('user_id', '=', userId)
       .where('habit_id', 'in', habitIds)
+      .where('checkin_date', '>=', effectiveFrom)
       .orderBy('checkin_date', 'asc')
+      .limit(100 * 3665)
       .execute();
 
     return rows as unknown as HabitCheckinRow[];

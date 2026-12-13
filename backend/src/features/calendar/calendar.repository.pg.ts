@@ -222,7 +222,11 @@ export class PgCalendarRepository implements CalendarRepository {
       query = query.where('start_at', '<=', new Date(filter.to));
     }
 
-    const rows = (await query.orderBy('start_at', 'asc').execute()) as unknown as EventDbRow[];
+    const limit = Math.min(500, Math.max(1, filter.limit ?? 200));
+    const rows = (await query
+      .orderBy('start_at', 'asc')
+      .limit(limit)
+      .execute()) as unknown as EventDbRow[];
 
     return rows.map(toEventEntity);
   }
@@ -329,7 +333,10 @@ export class PgCalendarRepository implements CalendarRepository {
       query = query.where('id', '!=', excludeEventId);
     }
 
-    const rows = (await query.orderBy('start_at', 'asc').execute()) as unknown as EventDbRow[];
+    const rows = (await query
+      .orderBy('start_at', 'asc')
+      .limit(500)
+      .execute()) as unknown as EventDbRow[];
 
     return rows.map(toEventEntity);
   }
@@ -347,6 +354,7 @@ export class PgCalendarRepository implements CalendarRepository {
       .where('start_at', '<', dayEndUtc)
       .where('end_at', '>=', dayStartUtc)
       .orderBy('start_at', 'asc')
+      .limit(500)
       .execute()) as unknown as EventDbRow[];
 
     return rows.map(toEventEntity);
@@ -387,6 +395,7 @@ export class PgCalendarRepository implements CalendarRepository {
       .where('user_id', '=', userId)
       .where('status', '!=', 'cancelled')
       .orderBy('remind_at', 'asc')
+      .limit(100)
       .execute()) as unknown as ReminderDbRow[];
 
     return rows.map(toReminderEntity);

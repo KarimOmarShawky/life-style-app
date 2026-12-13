@@ -65,3 +65,18 @@ mobile-app/mobile/android/app/key.properties
 
 # Docker APK builder output
 apk-output/
+
+# Credential material (audit E-M1): never commit, any directory
+.env.*
+!.env.example
+.npmrc
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa*
+id_ed25519*
+key.properties

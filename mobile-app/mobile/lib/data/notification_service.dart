@@ -239,7 +239,7 @@ class NotificationService {
         }
       }
     } catch (e) {
-      developer.log('requestPermissionsIfNeeded error: $e',
+      developer.log('requestPermissionsIfNeeded failed (${e.runtimeType})',
           name: 'NotificationService');
     }
   }
@@ -266,25 +266,23 @@ class NotificationService {
       name: 'NotificationService',
     );
 
-    // 1. Dismiss Alarm
-    if (response.actionId == 'dismiss_alarm') {
-      if (response.id != null) {
-        _notificationsPlugin.cancel(response.id!);
-      }
-      return;
-    }
-
-    // 2. Snooze Alarm 5 minutes. Fail closed: only the exact
-    // account+generation that scheduled the alarm may snooze it.
-    // A stale alarm from a previous account/session is dropped.
-    if (response.actionId == 'snooze_alarm') {
-      if (response.id != null) {
-        _notificationsPlugin.cancel(response.id!);
-        final current = _currentOwner ?? await loadCurrentOwner();
-        if (!ownerPayloadAllows(response.payload, current)) return;
+    // Owner check BEFORE any cancel (audit C-09): a stale alarm from a
+    // previous account must not be dismissed/snoozed under account B.
+    // Fail closed: only the exact account+generation that scheduled the
+    // alarm may act on it.
+    if (response.actionId == 'dismiss_alarm' ||
+        response.actionId == 'snooze_alarm') {
+      final current = _currentOwner ?? await loadCurrentOwner();
+      if (!ownerPayloadAllows(response.payload, current)) return;
+      if (response.id == null) return;
+      _notificationsPlugin.cancel(response.id!);
+      if (response.actionId == 'snooze_alarm') {
         final l10n = _deviceL10n;
-        scheduleAlarm(
-          id: response.id!,
+        // response.id is ALREADY the account-namespaced OS id. Passing it
+        // through scheduleAlarm() namespaced it a second time, so the
+        // snoozed alarm could never be cancelled by its original id.
+        await _scheduleAlarmWithOsId(
+          osId: response.id!,
           title: l10n.snoozeReminderTitle,
           body: l10n.snoozeReminderBody,
           scheduledDateTime: DateTime.now().add(const Duration(minutes: 5)),
@@ -319,7 +317,7 @@ class NotificationService {
       await _notificationsPlugin.show(_namespacedId(id), title, body, details,
           payload: stamped);
     } catch (e) {
-      developer.log('showInstantNotification error: $e');
+      developer.log('showInstantNotification failed (${e.runtimeType})');
     }
   }
 
@@ -329,6 +327,21 @@ class NotificationService {
   /// ringing heads-up notification rather than a full-screen alarm.
   Future<void> scheduleAlarm({
     required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledDateTime,
+    String? payload,
+  }) =>
+      _scheduleAlarmWithOsId(
+        osId: _namespacedId(id),
+        title: title,
+        body: body,
+        scheduledDateTime: scheduledDateTime,
+        payload: payload,
+      );
+
+  Future<void> _scheduleAlarmWithOsId({
+    required int osId,
     required String title,
     required String body,
     required DateTime scheduledDateTime,
@@ -380,7 +393,7 @@ class NotificationService {
 
       try {
         await _notificationsPlugin.zonedSchedule(
-          _namespacedId(id),
+          osId,
           title,
           body,
           scheduledTz,
@@ -393,7 +406,7 @@ class NotificationService {
       } on PlatformException {
         // Exact alarms not permitted (Android 12+): still remind, inexactly.
         await _notificationsPlugin.zonedSchedule(
-          _namespacedId(id),
+          osId,
           title,
           body,
           scheduledTz,
@@ -404,10 +417,9 @@ class NotificationService {
           payload: stamped,
         );
       }
-      developer.log('Persistent Alarm scheduled for $scheduledTz',
-          name: 'NotificationService');
+      developer.log('Persistent Alarm scheduled', name: 'NotificationService');
     } catch (e) {
-      developer.log('scheduleAlarm error: $e');
+      developer.log('scheduleAlarm failed (${e.runtimeType})');
     }
   }
 
@@ -465,7 +477,7 @@ class NotificationService {
         );
       }
     } catch (e) {
-      developer.log('scheduleCalendarReminder error: $e');
+      developer.log('scheduleCalendarReminder failed (${e.runtimeType})');
     }
   }
 
@@ -495,7 +507,7 @@ class NotificationService {
         const NotificationDetails(android: androidDetails),
       );
     } catch (e) {
-      developer.log('scheduleTaskReminder error: $e');
+      developer.log('scheduleTaskReminder failed (${e.runtimeType})');
     }
   }
 
@@ -525,7 +537,7 @@ class NotificationService {
         const NotificationDetails(android: androidDetails),
       );
     } catch (e) {
-      developer.log('scheduleSummary error: $e');
+      developer.log('scheduleSummary failed (${e.runtimeType})');
     }
   }
 
@@ -576,7 +588,7 @@ class NotificationService {
       // per-account namespacing still carry it.
       if (_namespacedId(id) != id) await _notificationsPlugin.cancel(id);
     } catch (e) {
-      developer.log('cancelAlarm error: $e');
+      developer.log('cancelAlarm failed (${e.runtimeType})');
     }
   }
 
@@ -584,7 +596,7 @@ class NotificationService {
     try {
       await _notificationsPlugin.cancelAll();
     } catch (e) {
-      developer.log('cancelAll error: $e');
+      developer.log('cancelAll failed (${e.runtimeType})');
     }
   }
 }

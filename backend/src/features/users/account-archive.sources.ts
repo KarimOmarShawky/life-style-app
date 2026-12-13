@@ -131,11 +131,12 @@ export const ACCOUNT_ARCHIVE_OWNED_EXCLUSIONS = [
   'notification_preferences',
   'ai_content_reports',
   'ai_user_settings',
-  'ai_memory_items'
+  'ai_memory_items',
+  'email_verification_tokens'
 ] as const;
 
 export const ACCOUNT_ARCHIVE_EXCLUSIONS = [
-  'password hashes and authentication/refresh/ingest/push token material',
+  'password hashes and authentication/refresh/ingest/push token material, email verification tokens',
   'audit logs, infrastructure queues/caches, derived search vectors',
   'internal delivery diagnostics and idempotency fingerprints',
   // Password-reset request records are erased with the account (V-06) and the

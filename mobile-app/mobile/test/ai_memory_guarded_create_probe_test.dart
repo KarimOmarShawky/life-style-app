@@ -42,6 +42,9 @@ class _Settings implements AiSettingsClient {
   @override
   Future<AiSettingsSnapshot> withdrawConsent() async => value;
   @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async => value;
 }
 

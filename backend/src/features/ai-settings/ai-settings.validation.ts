@@ -10,6 +10,7 @@ import { AI_LANGUAGE_MODES } from './ai-settings.types.js';
 export const patchAiSettingsSchema = z
   .object({
     egressConsentVersion: z.number().int().positive().max(1000).nullable().optional(),
+    ageConfirmed: z.boolean().optional(),
     memoryEnabled: z.boolean().optional(),
     explicitMemoryEnabled: z.boolean().optional(),
     learningEnabled: z.boolean().optional(),

@@ -1,3 +1,4 @@
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { currencySchema } from '../../core/security/profile-validation.js';
 /**
  * src/features/money/money.validation.ts
@@ -19,7 +20,7 @@ function validateMonetaryString(val: unknown, currency?: string): boolean {
     return false;
   }
   const trimmed = val.trim();
-  if (!/^\d+(\.\d+)?$/.test(trimmed)) {
+  if (!/^\d{1,15}(\.\d{1,4})?$/.test(trimmed)) {
     return false;
   }
   try {
@@ -38,7 +39,7 @@ function validateMonetaryString(val: unknown, currency?: string): boolean {
 
 export const monetaryAmountSchema = z
   .custom<string>(
-    (val) => typeof val === 'string' && /^\d+(\.\d+)?$/.test(val.trim()),
+    (val) => typeof val === 'string' && /^\d{1,15}(\.\d{1,4})?$/.test(val.trim()),
     'Amount must be a decimal string'
   )
   .refine(
@@ -103,7 +104,7 @@ export const updateSubscriptionSchema = z
     categoryId: z.guid('Invalid categoryId format').nullable().optional(),
     reminderDaysBefore: z.number().int().min(0).max(30).nullable().optional(),
     notes: z.string().trim().max(1000).nullable().optional(),
-    version: z.number().int().positive().optional()
+    version: z.number().int().positive().max(2147483647).optional()
   })
   .strict()
   .superRefine((data, ctx) => {
@@ -118,13 +119,14 @@ export const updateSubscriptionSchema = z
         path: ['amount']
       });
     }
-  });
+  })
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export const listSubscriptionsQuerySchema = z
   .object({
     status: z.enum(['active', 'paused', 'cancelled']).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25).optional(),
-    cursor: z.string().optional()
+    cursor: z.string().max(512).optional()
   })
   .strict();
 

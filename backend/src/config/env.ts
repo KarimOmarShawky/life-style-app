@@ -65,6 +65,21 @@ const baseEnvSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
   SESSION_ABSOLUTE_TTL_DAYS: z.coerce.number().int().positive().default(90),
   BCRYPT_COST: z.coerce.number().int().min(4).max(16).default(12),
+  // Login backpressure: bcrypt runs on the libuv thread pool, so unbounded
+  // concurrent logins queue without limit and collapse mixed traffic (load
+  // audit). Bound concurrent hash/verify work and the waiting queue; excess
+  // authentication attempts fail fast with 503 AUTH_BUSY instead of queueing.
+  BCRYPT_MAX_CONCURRENT: z.coerce.number().int().min(1).max(64).default(4),
+  BCRYPT_MAX_QUEUE: z.coerce.number().int().min(0).max(1024).default(32),
+  // Email verification gate (pre-hijacking / enumeration audit). Default off:
+  // the verification endpoints work, but login is not blocked until the
+  // product flow (mail copy, in-app prompt, existing-account backfill) ships.
+  // Enable only after that decision; existing unverified accounts would
+  // otherwise be locked out at their next login.
+  REQUIRE_EMAIL_VERIFICATION: z
+    .string()
+    .transform((val) => val === 'true' || val === '1')
+    .default(false),
 
   // Password Reset OTP Security (HMAC key >= 32 characters)
   OTP_HMAC_SECRET: z
@@ -97,12 +112,31 @@ const baseEnvSchema = z.object({
   // Per-user chat quotas enforced through the shared rate limiter.
   AI_USER_MINUTE_LIMIT: z.coerce.number().int().positive().default(10),
   AI_USER_DAILY_LIMIT: z.coerce.number().int().positive().default(200),
+  // Sybil/cost ceilings (LLM10): per-account quotas multiply with fake
+  // accounts, so cap AI egress per source IP and globally per day as well.
+  AI_IP_MINUTE_LIMIT: z.coerce.number().int().positive().default(60),
+  AI_IP_DAILY_LIMIT: z.coerce.number().int().positive().default(1000),
+  AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().positive().default(20000),
   AI_UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
 
   // Content-free product events (feature guide G5). On by default; set to
   // false/0/off/no to stop recording instantly without a deploy of new code.
   // POST /product-events then answers 202 { recorded: false } so clients
   // never retry or surface an error.
+  // Browser origins allowed by CORS. Empty (default) = no CORS headers;
+  // the native mobile client does not need CORS. Comma-separated exact
+  // origins, e.g. "https://app.example.com".
+  CORS_ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((val) =>
+      val
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter((origin) => origin.length > 0)
+    ),
+  // In-flight request cap for load shedding (503 past the cap).
+  MAX_IN_FLIGHT_REQUESTS: z.coerce.number().int().min(16).max(10000).default(256),
   PRODUCT_EVENTS_ENABLED: z
     .string()
     .transform((val) => !['false', '0', 'off', 'no'].includes(val.trim().toLowerCase()))
@@ -117,6 +151,96 @@ const envSchema = baseEnvSchema.superRefine((env, context) => {
       code: z.ZodIssueCode.custom,
       path: ['DATABASE_SSL'],
       message: 'DATABASE_SSL must be enabled in production'
+    });
+  }
+
+  // Weak-secret floors: length alone accepts "aaaa...a" (64 chars, zero
+  // entropy). Require some character diversity and forbid reuse across
+  // purposes (OTP HMAC key must not equal the JWT signing key).
+  const weakSecret = (value: string): boolean => {
+    const counts = new Map<string, number>();
+    for (const ch of value) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+    const mostCommon = Math.max(...counts.values());
+    return counts.size < 10 || mostCommon / value.length > 0.4;
+  };
+  for (const name of [
+    'JWT_ACCESS_SECRET',
+    'JWT_ACCESS_SECRET_PREVIOUS',
+    'OTP_HMAC_SECRET'
+  ] as const) {
+    const value = env[name];
+    if (value && weakSecret(value)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [name],
+        message: `${name} is too weak for production (repeated/low-diversity characters)`
+      });
+    }
+  }
+  if (env.JWT_ACCESS_SECRET === env.OTP_HMAC_SECRET) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['OTP_HMAC_SECRET'],
+      message: 'OTP_HMAC_SECRET must differ from JWT_ACCESS_SECRET in production'
+    });
+  }
+  if (env.JWT_ACCESS_SECRET_PREVIOUS && env.JWT_ACCESS_SECRET_PREVIOUS === env.JWT_ACCESS_SECRET) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['JWT_ACCESS_SECRET_PREVIOUS'],
+      message: 'JWT_ACCESS_SECRET_PREVIOUS must differ from JWT_ACCESS_SECRET'
+    });
+  }
+
+  // Numeric floors/caps: values that silently weaken security or
+  // availability in production (audit MED-10).
+  const prodBounds: Array<[string, number, number, number]> = [
+    ['BCRYPT_COST', env.BCRYPT_COST, 10, 16],
+    ['ACCESS_TOKEN_TTL_SECONDS', env.ACCESS_TOKEN_TTL_SECONDS, 60, 3600],
+    ['REFRESH_TOKEN_TTL_DAYS', env.REFRESH_TOKEN_TTL_DAYS, 1, 90],
+    ['SESSION_ABSOLUTE_TTL_DAYS', env.SESSION_ABSOLUTE_TTL_DAYS, 1, 365],
+    ['TRUST_PROXY_HOPS', env.TRUST_PROXY_HOPS, 0, 10],
+    ['DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 1, 100],
+    ['DATABASE_STATEMENT_TIMEOUT_MS', env.DATABASE_STATEMENT_TIMEOUT_MS, 1000, 60000]
+  ];
+  for (const [name, value, min, max] of prodBounds) {
+    if (value < min || value > max) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [name],
+        message: `${name} must be between ${min} and ${max} in production`
+      });
+    }
+  }
+
+  // Redis/SMTP authentication in production (audit MED-14): an
+  // unauthenticated Redis reachable from the API network means OTP
+  // access and BullMQ job injection for anyone who can reach it.
+  // Localhost (same-host sidecar) is exempt.
+  try {
+    const redisUrl = new URL(env.REDIS_URL);
+    const redisHost = redisUrl.hostname;
+    const redisLocal = ['localhost', '127.0.0.1', '::1'].includes(redisHost);
+    if (!redisLocal && !redisUrl.password) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REDIS_URL'],
+        message: 'REDIS_URL must include a password in production (or use a localhost sidecar)'
+      });
+    }
+  } catch {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['REDIS_URL'],
+      message: 'REDIS_URL must be a valid Redis connection URL'
+    });
+  }
+  const emailLocal = ['localhost', '127.0.0.1', '::1'].includes(env.EMAIL_HOST);
+  if (!emailLocal && (!env.EMAIL_USER || !env.EMAIL_PASSWORD)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_USER'],
+      message: 'EMAIL_USER and EMAIL_PASSWORD are required in production for a non-local SMTP host'
     });
   }
 
@@ -204,6 +328,26 @@ const envSchema = baseEnvSchema.superRefine((env, context) => {
         path: [name],
         message: 'DATABASE_URL must use lifestyle_app in production'
       });
+    }
+    // Query parameters override the ssl/user/host configuration above in
+    // node-postgres (?sslmode=disable silently turns TLS off even with
+    // DATABASE_SSL=true; ?host= redirects the connection). In production
+    // only application_name and TLS-strengthening sslmode values may
+    // ride in the query string (managed providers such as Neon append
+    // ?sslmode=require&channel_binding=require by default).
+    for (const [param, value] of url.searchParams.entries()) {
+      const allowed =
+        param === 'application_name' ||
+        param === 'channel_binding' ||
+        (param === 'sslmode' && ['require', 'verify-ca', 'verify-full'].includes(value));
+      if (!allowed) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [name],
+          message: `Database URL query parameter "${param}" is not allowed in production`
+        });
+        break;
+      }
     }
   }
 });

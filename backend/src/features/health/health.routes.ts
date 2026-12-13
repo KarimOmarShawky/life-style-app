@@ -43,18 +43,43 @@ healthRouter.get('/live', (_req: Request, res: Response) => {
  * Returns 200 {"status": "ok"} when healthy.
  * Returns 503 {"status": "degraded"} if any dependency fails or during process drain.
  */
+// Readiness is unauthenticated: coalesce concurrent probes and cache the
+// verdict briefly so probe traffic cannot amplify into pool/Redis load
+// (audit MED-7). 2s staleness is well inside load-balancer probe periods.
+const READY_CACHE_MS = 2000;
+let readyCache: { healthy: boolean; expiresAt: number } | null = null;
+let readyInFlight: Promise<boolean> | null = null;
+
+async function probeReadiness(): Promise<boolean> {
+  const [pgHealthy, redisHealthy] = await Promise.all([
+    checkPgHealth(1000),
+    checkRedisHealth(undefined, 1000)
+  ]);
+  return pgHealthy && redisHealthy;
+}
+
+export async function getReadiness(): Promise<boolean> {
+  const now = Date.now();
+  if (readyCache && now < readyCache.expiresAt) return readyCache.healthy;
+  readyInFlight ??= probeReadiness()
+    .then((healthy) => {
+      readyCache = { healthy, expiresAt: Date.now() + READY_CACHE_MS };
+      return healthy;
+    })
+    .finally(() => {
+      readyInFlight = null;
+    });
+  return readyInFlight;
+}
+
 healthRouter.get('/ready', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (isDraining) {
     res.status(503).json({ status: 'degraded' });
     return;
   }
 
-  const [pgHealthy, redisHealthy] = await Promise.all([
-    checkPgHealth(1000),
-    checkRedisHealth(undefined, 1000)
-  ]);
-
-  if (pgHealthy && redisHealthy) {
+  if (await getReadiness()) {
     res.status(200).json({ status: 'ok' });
   } else {
     res.status(503).json({ status: 'degraded' });

@@ -943,6 +943,7 @@ CREATE TABLE ai_user_settings (
       user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       egress_consent_version INTEGER CHECK (egress_consent_version IS NULL OR egress_consent_version > 0),
       egress_consent_at TIMESTAMPTZ,
+      age_confirmed_at TIMESTAMPTZ,
       memory_enabled BOOLEAN NOT NULL DEFAULT false,
       explicit_memory_enabled BOOLEAN NOT NULL DEFAULT false,
       learning_enabled BOOLEAN NOT NULL DEFAULT false,
@@ -955,6 +956,19 @@ CREATE TABLE ai_user_settings (
     DO $grant$ BEGIN
       IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'lifestyle_app') THEN
         GRANT SELECT, INSERT, UPDATE, DELETE ON ai_user_settings TO lifestyle_app;
+      END IF;
+    END $grant$;
+
+-- Email verification: one live single-use hashed token per account.
+CREATE TABLE email_verification_tokens (
+      user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      token_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    DO $grant$ BEGIN
+      IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'lifestyle_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON email_verification_tokens TO lifestyle_app;
       END IF;
     END $grant$;
 

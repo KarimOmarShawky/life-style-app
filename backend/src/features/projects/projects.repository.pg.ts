@@ -1,3 +1,4 @@
+import { signCursor } from '../../core/pagination/cursor-signing.js';
 import { decodeCreatedAtCursor } from '../../core/http/created-at-cursor.js';
 /**
  * src/features/projects/projects.repository.pg.ts
@@ -208,7 +209,7 @@ export class PgProjectsRepository implements ProjectsRepository {
         id: lastItem.id,
         createdAt: lastItem.created_at_cursor
       };
-      nextCursor = Buffer.from(JSON.stringify(payload)).toString('base64');
+      nextCursor = signCursor(Buffer.from(JSON.stringify(payload)).toString('base64'));
     }
 
     return {

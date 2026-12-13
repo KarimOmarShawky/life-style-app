@@ -12,3 +12,12 @@ ios/Flutter/flutter_export_environment.sh
 
 # Flutter tooling regenerates this after dependency resolution.
 android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+
+# Signing/credential material must never be committed (audit E-M1);
+# do not rely on the root .gitignore alone.
+*.keystore
+*.jks
+key.properties
+google-services.json
+.env.*
+!.env.example

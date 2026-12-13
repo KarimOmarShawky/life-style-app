@@ -6,6 +6,7 @@
  */
 
 import { AppError } from '../errors/app-error.js';
+import { signCursor, verifyCursor } from './cursor-signing.js';
 
 export interface CursorPayload {
   id: string;
@@ -14,12 +15,14 @@ export interface CursorPayload {
 
 export function encodeCursor(payload: CursorPayload): string {
   const json = JSON.stringify(payload);
-  return Buffer.from(json, 'utf8').toString('base64url');
+  return signCursor(Buffer.from(json, 'utf8').toString('base64url'));
 }
 
 export function decodeCursor(cursor: string): CursorPayload {
   try {
-    const json = Buffer.from(cursor, 'base64url').toString('utf8');
+    const payload = verifyCursor(cursor);
+    if (payload === null) throw new Error('Unsigned cursor');
+    const json = Buffer.from(payload, 'base64url').toString('utf8');
     const parsed = JSON.parse(json) as CursorPayload;
 
     if (!parsed || typeof parsed.id !== 'string' || typeof parsed.timestamp !== 'string') {

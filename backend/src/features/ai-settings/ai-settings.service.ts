@@ -32,6 +32,38 @@ export class AiSettingsService {
     return stored.available && stored.settings?.egressConsentVersion === this.currentConsentVersion;
   }
 
+  /**
+   * Server-side gate for every AI egress (chat, stream, assistant): the
+   * durable consent must be current AND the 18+ confirmation recorded.
+   * Fails closed when the settings table is unavailable or unreadable.
+   */
+  public async assertAiEgressAllowed(userId: string): Promise<void> {
+    let stored;
+    try {
+      stored = await this.repo.find(userId);
+    } catch {
+      throw new AppError({
+        httpStatus: 503,
+        code: 'AI_SETTINGS_UNAVAILABLE',
+        safeMessage: 'AI settings cannot be checked right now. Please try again later.'
+      });
+    }
+    if (!stored.available || stored.settings?.egressConsentVersion !== this.currentConsentVersion) {
+      throw new AppError({
+        httpStatus: 403,
+        code: 'AI_CONSENT_REQUIRED',
+        safeMessage: 'Please review and accept the AI data-sharing consent first.'
+      });
+    }
+    if (!stored.settings.ageConfirmedAt) {
+      throw new AppError({
+        httpStatus: 403,
+        code: 'AI_AGE_CONFIRMATION_REQUIRED',
+        safeMessage: 'AI features are available only to people aged 18 or older.'
+      });
+    }
+  }
+
   public async update(userId: string, patch: AiSettingsPatch): Promise<AiSettingsView> {
     const version = patch.egressConsentVersion;
     if (version !== undefined && version !== null && version !== this.currentConsentVersion) {

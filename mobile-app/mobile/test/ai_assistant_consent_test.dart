@@ -78,6 +78,9 @@ class _FakeSettings implements AiSettingsClient {
   }
 
   @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
+
+  @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async {
     throw UnimplementedError();
   }

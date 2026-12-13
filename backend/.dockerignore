@@ -1,0 +1,14 @@
+# Build context is ./backend (docker-compose.yml): the root .dockerignore
+# does NOT apply here. Keep secrets and dev artifacts out of the daemon
+# context and any future COPY (audit E-M1/E-L4).
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+node_modules
+dist
+coverage
+tests
+*.log

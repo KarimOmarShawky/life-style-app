@@ -4,6 +4,7 @@
  * Implements Section 14.4: Tasks Zod Validation Schemas.
  */
 
+import { hasPatchField, NON_EMPTY_PATCH_MESSAGE } from '../../core/validation/non-empty-patch.js';
 import { z } from 'zod';
 import { calendarDaySchemaFor } from '../../core/validation/date-only.js';
 
@@ -74,17 +75,18 @@ export const updateTaskSchema = z
     isFocus: z.boolean().optional(),
     estimateMinutes: z.number().int().min(1).max(1440).optional().nullable(),
     projectId: z.guid({ message: 'projectId must be a valid UUID' }).optional().nullable(),
-    version: z.number().int().min(1).optional()
+    version: z.number().int().min(1).max(2147483647).optional()
   })
-  .strict();
+  .strict()
+  .refine(hasPatchField, { message: NON_EMPTY_PATCH_MESSAGE });
 
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
 
 export const listTasksQuerySchema = z
   .object({
-    status: z.string().optional(),
-    priority: z.string().optional(),
-    projectId: z.string().optional(),
+    status: z.string().max(200).optional(),
+    priority: z.string().max(200).optional(),
+    projectId: z.string().max(64).optional(),
     dueFrom: calendarDaySchemaFor('dueFrom').optional(),
     dueTo: calendarDaySchemaFor('dueTo').optional(),
     plannedDate: calendarDaySchemaFor('plannedDate').optional(),
@@ -102,10 +104,11 @@ export const listTasksQuerySchema = z
     order: z.enum(['asc', 'desc']).default('asc'),
     limit: z
       .string()
+      .regex(/^\d+$/, 'limit must be a positive integer')
       .transform((val) => parseInt(val, 10))
       .pipe(z.number().min(1).max(100))
       .default(25),
-    cursor: z.string().optional()
+    cursor: z.string().max(512).optional()
   })
   .strict();
 

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Block credential/signing files before they reach a commit (audit E-M1).
+# Enable once per clone: git config core.hooksPath .githooks
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+blocked=$(printf '%s\n' "$staged" | grep -Ei '(^|/)(key\.properties|google-services\.json|GoogleService-Info\.plist|\.npmrc|id_rsa[^/]*|id_ed25519[^/]*)$|\.(keystore|jks|pem|p12|pfx|key)$|(^|/)\.env(\..+)?$|service-account[^/]*\.json$' | grep -v '\.env\.example$' || true)
+if [ -n "$blocked" ]; then
+  echo "pre-commit: refusing to commit credential/signing files:" >&2
+  printf '%s\n' "$blocked" >&2
+  exit 1
+fi
+if command -v node >/dev/null 2>&1 && [ -f scripts/scan-secrets.mjs ]; then
+  node scripts/scan-secrets.mjs || exit 1
+fi
+exit 0

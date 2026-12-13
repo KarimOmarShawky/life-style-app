@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,6 +86,9 @@ class _FakeSettings implements AiSettingsClient {
 
   @override
   Future<AiSettingsSnapshot> withdrawConsent() async => current;
+
+  @override
+  Future<AiSettingsSnapshot> confirmAge() async => fetch();
 
   @override
   Future<AiSettingsSnapshot> setMemoryEnabled(bool enabled) async {
@@ -298,6 +302,33 @@ class _GuardedMemoryTokens extends _MemoryTokens implements SessionBoundTokenSto
 }
 
 void main() {
+
+  // Chat history lives in secure storage now; mock its channel in-memory.
+  final secureMemory = <String, String>{};
+  setUp(() {
+    secureMemory.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+            (call) async {
+      final args =
+          (call.arguments as Map<Object?, Object?>?) ?? <Object?, Object?>{};
+      final key = args['key'] as String?;
+      switch (call.method) {
+        case 'read':
+          return key == null ? null : secureMemory[key];
+        case 'write':
+          final value = args['value'] as String?;
+          if (key != null && value != null) secureMemory[key] = value;
+          return null;
+        case 'delete':
+          if (key != null) secureMemory.remove(key);
+          return null;
+        default:
+          return null;
+      }
+    });
+  });
   group('AI memory clients', () {
     test('send the documented requests and read the answers', () async {
       final requests = <http.Request>[];

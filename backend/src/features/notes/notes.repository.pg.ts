@@ -16,6 +16,8 @@ import type {
   CreateNoteLinkInput
 } from './notes.types.js';
 import type { TagCountDto } from './notes.dto.js';
+import { literalContainsPattern } from '../../core/pagination/search-pattern.js';
+import { AppError } from '../../core/errors/app-error.js';
 
 interface NoteDbRow {
   id: string;
@@ -82,9 +84,28 @@ export class PgNotesRepository implements NotesRepository {
   async createNote(
     userId: string,
     input: CreateNoteInput,
-    links?: CreateNoteLinkInput[] | undefined
+    links?: CreateNoteLinkInput[] | undefined,
+    maxActiveNotes?: number | undefined
   ): Promise<{ note: NoteEntity; links: NoteLinkEntity[] }> {
     return await this.db.transaction().execute(async (trx) => {
+      if (maxActiveNotes !== undefined) {
+        // Quota check inside the transaction under a per-user advisory
+        // lock: the service-level count-then-create raced under
+        // concurrency and could overshoot the quota (audit D5).
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${'notes-quota:' + userId}))`.execute(trx);
+        const counted = await trx
+          .selectFrom('notes')
+          .select((eb) => eb.fn.countAll<number>().as('count'))
+          .where('user_id', '=', userId)
+          .where('deleted_at', 'is', null)
+          .executeTakeFirst();
+        if (Number(counted?.count ?? 0) >= maxActiveNotes) {
+          throw AppError.conflict(
+            'QUOTA_EXCEEDED',
+            `Notes quota exceeded (max ${maxActiveNotes} active notes)`
+          );
+        }
+      }
       const noteRow = (await trx
         .insertInto('notes')
         .values({
@@ -166,7 +187,7 @@ export class PgNotesRepository implements NotesRepository {
 
     if (filter.q) {
       query = query.where(
-        sql<boolean>`(search_vector @@ plainto_tsquery('simple', ${filter.q}) OR title ILIKE ${'%' + filter.q + '%'})`
+        sql<boolean>`(search_vector @@ plainto_tsquery('simple', ${filter.q}) OR title ILIKE ${literalContainsPattern(filter.q)} ESCAPE '\')`
       );
     }
 
@@ -200,9 +221,12 @@ export class PgNotesRepository implements NotesRepository {
       );
     }
 
+    // Bounded list (audit MED-8: 5,000 notes = 2.24 MB, 38 req/s).
+    const limit = Math.min(500, Math.max(1, filter.limit ?? 200));
     const rows = (await query
       .orderBy('is_pinned', 'desc')
       .orderBy('updated_at', 'desc')
+      .limit(limit)
       .execute()) as unknown as NoteDbRow[];
 
     return rows.map(toNoteEntity);
@@ -311,6 +335,7 @@ export class PgNotesRepository implements NotesRepository {
       .where('note_id', '=', noteId)
       .where('user_id', '=', userId)
       .orderBy('created_at', 'asc')
+      .limit(100)
       .execute()) as unknown as NoteLinkDbRow[];
 
     return rows.map(toNoteLinkEntity);
@@ -385,6 +410,7 @@ export class PgNotesRepository implements NotesRepository {
       WHERE user_id = ${userId} AND deleted_at IS NULL
       GROUP BY tag
       ORDER BY count DESC, tag ASC
+      LIMIT 500
     `.execute(this.db);
 
     return result.rows.map((row) => ({

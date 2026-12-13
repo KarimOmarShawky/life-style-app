@@ -159,6 +159,12 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   Future<void> _runAi({required bool dashboard}) async {
     final summary = _summary;
     if (summary == null || _aiLoading) return;
+    // Bind the whole request to the originating session: a result that
+    // arrives after an account switch must never render under the new
+    // account (A -> B -> A included).
+    final session = ref.read(authProvider.notifier).captureSession();
+    if (session == null) return;
+    bool valid() => session.isCurrent && _summaryAccount == session.account;
     final l10n = AppLocalizations.of(context);
     final ai = AiService.instance;
     if (ai.isPaused) {
@@ -172,13 +178,15 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       return;
     }
     final streaks = await _streaks();
-    if (!mounted) return;
+    if (!mounted || !valid()) return;
     final aggregates = summary.aiAggregates(streaks: streaks);
     // Gemini API terms: AI features are for people aged 18 or older (D9).
-    if (!await ensureAiAgeConfirmed(context, ref)) return;
-    if (!mounted) return;
+    if (!await ensureAiAgeConfirmed(context, ref, sessionIsCurrent: valid)) {
+      return;
+    }
+    if (!mounted || !valid()) return;
     if (!await _confirmSend(aggregates)) return;
-    if (!mounted) return;
+    if (!mounted || !valid()) return;
     setState(() {
       _aiLoading = true;
       _analysisResult = null;
@@ -202,7 +210,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               timeRange: _ranges[_selectedRangeIndex].label,
               languageName: l10n.promptLanguageName,
             );
-      if (!mounted) return;
+      if (!mounted || !valid()) return;
       setState(() {
         _analysisFromAi = result != null;
         _analysisResult = result ??
@@ -212,7 +220,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         _aiLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !valid()) return;
       setState(() {
         _analysisFromAi = false;
         _analysisResult = l10n.isArabic

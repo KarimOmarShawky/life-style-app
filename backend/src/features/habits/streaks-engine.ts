@@ -30,52 +30,93 @@ function getIsoWeekday(dt: Date): number {
 }
 
 /**
- * Returns all calendar dates on which the habit is scheduled,
- * strictly between startDate and userToday (inclusive).
+ * Upper bound on materialized scheduled dates (~10 years of daily
+ * habit). Legacy/poisoned rows with ancient start dates or duplicate
+ * byWeekday entries must not burn seconds of event-loop CPU per read
+ * (audit B-01): computation jumps arithmetically to the most recent
+ * window instead of iterating from startDate. Streaks longer than this
+ * window are reported capped at the window — a deliberate bound, and
+ * new habits cannot be created with start dates that reach it.
+ */
+export const MAX_SCHEDULED_DATES = 3665;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseDateOnlySafe(dateStr: string): Date {
+  // Date.UTC maps years 0-99 to 1900-1999; build explicitly.
+  const parts = dateStr.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCFullYear(parts[0] ?? 2026, (parts[1] ?? 1) - 1, parts[2] ?? 1);
+  date.setUTCHours(0, 0, 0, 0);
+  return date;
+}
+
+/** Distinct valid ISO weekdays, sorted; poisoned duplicates collapse. */
+export function normalizeByWeekday(byWeekday: number[] | null | undefined): number[] {
+  if (!byWeekday) return [];
+  return [...new Set(byWeekday.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort(
+    (a, b) => a - b
+  );
+}
+
+function clampInterval(interval: number | undefined): number {
+  if (!interval || !Number.isFinite(interval)) return 1;
+  return Math.min(365, Math.max(1, Math.floor(interval)));
+}
+
+/**
+ * Returns scheduled dates between startDate and userToday (inclusive),
+ * capped to the most recent MAX_SCHEDULED_DATES occurrences.
  */
 export function getScheduledDates(rule: HabitScheduleRule, userToday: string): string[] {
   if (rule.startDate > userToday) {
     return [];
   }
 
-  const startDt = parseDateOnly(rule.startDate);
-  const todayDt = parseDateOnly(userToday);
-  const interval = Math.max(1, rule.interval ?? 1);
+  const startDt = parseDateOnlySafe(rule.startDate);
+  const todayDt = parseDateOnlySafe(userToday);
+  const interval = clampInterval(rule.interval);
   const scheduled: string[] = [];
 
   if (rule.freq === 'daily') {
-    let current = new Date(startDt.getTime());
+    const totalDays = Math.round((todayDt.getTime() - startDt.getTime()) / DAY_MS);
+    const totalOccurrences = Math.floor(totalDays / interval) + 1;
+    const skip = Math.max(0, totalOccurrences - MAX_SCHEDULED_DATES);
+    let current = new Date(startDt.getTime() + skip * interval * DAY_MS);
     while (current <= todayDt) {
       scheduled.push(formatDateOnly(current));
-      current = new Date(current.getTime() + interval * 24 * 60 * 60 * 1000);
+      current = new Date(current.getTime() + interval * DAY_MS);
     }
   } else if (rule.freq === 'weekly') {
-    const weekdays =
-      rule.byWeekday && rule.byWeekday.length > 0
-        ? [...rule.byWeekday].sort((a, b) => a - b)
-        : [getIsoWeekday(startDt)];
+    const normalized = normalizeByWeekday(rule.byWeekday);
+    const weekdays = normalized.length > 0 ? normalized : [getIsoWeekday(startDt)];
 
     const startIsoDay = getIsoWeekday(startDt);
-    const startWeekMonday = new Date(startDt.getTime() - (startIsoDay - 1) * 24 * 60 * 60 * 1000);
+    const startWeekMonday = new Date(startDt.getTime() - (startIsoDay - 1) * DAY_MS);
 
-    let currentWeekMonday = new Date(startWeekMonday.getTime());
+    // Jump whole interval-weeks so at most MAX_SCHEDULED_DATES
+    // occurrences are materialized, preserving the interval phase.
+    const totalWeeks =
+      Math.floor((todayDt.getTime() - startWeekMonday.getTime()) / (7 * DAY_MS)) + 1;
+    const activeWeeks = Math.ceil(totalWeeks / interval);
+    const maxActiveWeeks = Math.ceil(MAX_SCHEDULED_DATES / weekdays.length);
+    const skipActiveWeeks = Math.max(0, activeWeeks - maxActiveWeeks);
+    let currentWeekMonday = new Date(
+      startWeekMonday.getTime() + skipActiveWeeks * interval * 7 * DAY_MS
+    );
 
     while (currentWeekMonday <= todayDt) {
       for (const targetDay of weekdays) {
-        const occDate = new Date(
-          currentWeekMonday.getTime() + (targetDay - 1) * 24 * 60 * 60 * 1000
-        );
+        const occDate = new Date(currentWeekMonday.getTime() + (targetDay - 1) * DAY_MS);
         if (occDate >= startDt && occDate <= todayDt) {
           scheduled.push(formatDateOnly(occDate));
         }
       }
-      currentWeekMonday = new Date(
-        currentWeekMonday.getTime() + interval * 7 * 24 * 60 * 60 * 1000
-      );
+      currentWeekMonday = new Date(currentWeekMonday.getTime() + interval * 7 * DAY_MS);
     }
   }
 
-  return [...new Set(scheduled)].sort();
+  return [...new Set(scheduled)].sort().slice(-MAX_SCHEDULED_DATES);
 }
 
 /**
@@ -86,7 +127,7 @@ export function isScheduledDate(rule: HabitScheduleRule, dateStr: string): boole
 
   const dt = parseDateOnly(dateStr);
   const startDt = parseDateOnly(rule.startDate);
-  const interval = Math.max(1, rule.interval ?? 1);
+  const interval = clampInterval(rule.interval);
 
   if (rule.freq === 'daily') {
     const diffDays = Math.round((dt.getTime() - startDt.getTime()) / (24 * 60 * 60 * 1000));
@@ -94,8 +135,8 @@ export function isScheduledDate(rule: HabitScheduleRule, dateStr: string): boole
   }
 
   if (rule.freq === 'weekly') {
-    const weekdays =
-      rule.byWeekday && rule.byWeekday.length > 0 ? rule.byWeekday : [getIsoWeekday(startDt)];
+    const normalized = normalizeByWeekday(rule.byWeekday);
+    const weekdays = normalized.length > 0 ? normalized : [getIsoWeekday(startDt)];
 
     const isoDay = getIsoWeekday(dt);
     if (!weekdays.includes(isoDay)) return false;

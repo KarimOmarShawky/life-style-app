@@ -91,7 +91,11 @@ export interface HabitsRepository {
     to?: string | undefined
   ): Promise<HabitCheckinRow[]>;
 
-  getAllCheckinsForHabits(userId: string, habitIds: string[]): Promise<HabitCheckinRow[]>;
+  getAllCheckinsForHabits(
+    userId: string,
+    habitIds: string[],
+    fromDate?: string | undefined
+  ): Promise<HabitCheckinRow[]>;
 
   cancelRemindersForHabit(userId: string, habitId: string): Promise<void>;
 }

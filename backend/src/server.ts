@@ -42,9 +42,15 @@ const server = http.createServer(app);
 // port 8080 and a custom 3000). Tracked so they are closed on shutdown too.
 const auxiliaryServers: http.Server[] = [];
 
-// Keep-alive timeouts tuned per Section 16.2
-server.keepAliveTimeout = 65000;
-server.headersTimeout = 66000;
+// Keep-alive timeouts tuned per Section 16.2. requestTimeout bounds the
+// whole request (slow-loris body / hung handler) instead of Node's 300s
+// default; 60s leaves room for the 20s AI upstream timeout and exports.
+function configureServer(candidate: http.Server): void {
+  candidate.keepAliveTimeout = 65000;
+  candidate.headersTimeout = 66000;
+  candidate.requestTimeout = 60000;
+}
+configureServer(server);
 
 let isShuttingDown = false;
 
@@ -109,6 +115,7 @@ const secondaryPorts = env.AUXILIARY_PORTS.filter((p) => p !== env.PORT);
 for (const p of secondaryPorts) {
   try {
     const fallbackServer = http.createServer(app);
+    configureServer(fallbackServer);
     fallbackServer
       .listen(p, '0.0.0.0', () => {
         logger.info(`LifeStyle API auxiliary listener active on port ${p}`);

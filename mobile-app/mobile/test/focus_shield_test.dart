@@ -308,6 +308,20 @@ void main() {
       }
       return null;
     });
+    // Sensitive clipboard goes through the window-security bridge now.
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('com.example.lifestyle_mobile/window_security'),
+        (call) async {
+      if (call.method == 'copySensitive') {
+        copied =
+            (call.arguments as Map<Object?, Object?>)['text'] as String;
+        return true;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(
+        const MethodChannel('com.example.lifestyle_mobile/window_security'),
+        null));
     try {
       await container.read(focusShieldProvider.future);
       final controller = container.read(focusShieldProvider.notifier);

@@ -20,6 +20,8 @@
 
 import { AppError } from '../../core/errors/app-error.js';
 import { formatDateOnly } from '../../core/time/date-utils.js';
+import { signCursor, verifyCursor } from '../../core/pagination/cursor-signing.js';
+import { isValidCalendarDate } from '../../core/validation/date-only.js';
 
 export type TaskSortField = 'dueDate' | 'priority' | 'createdAt' | 'updatedAt';
 export type SortDirection = 'asc' | 'desc';
@@ -59,7 +61,7 @@ export function encodeTaskCursor(cursor: TaskCursor): string {
     value: cursor.value,
     id: cursor.id
   };
-  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64');
+  return signCursor(Buffer.from(JSON.stringify(payload), 'utf8').toString('base64'));
 }
 
 function invalidCursor(reason: string): AppError {
@@ -78,9 +80,13 @@ export function decodeTaskCursor(
   sort: TaskSortField,
   order: SortDirection
 ): TaskCursor {
+  const payload = verifyCursor(raw);
+  if (payload === null) {
+    throw invalidCursor('unsigned or forged cursor');
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
+    parsed = JSON.parse(Buffer.from(payload, 'base64').toString('utf8'));
   } catch {
     throw invalidCursor('not a base64 JSON object');
   }
@@ -105,12 +111,21 @@ export function decodeTaskCursor(
   }
 
   const value = candidate.value;
+  // Validate the sort value's shape/range per sort (audit B-04): a forged
+  // priority of 9999999999 or dueDate "not-a-date" previously reached SQL
+  // casts and surfaced as a 500.
   const valueIsAcceptable =
     value === null ||
-    (sort === 'priority' && typeof value === 'number' && Number.isInteger(value)) ||
-    ((sort === 'dueDate' || sort === 'createdAt' || sort === 'updatedAt') &&
+    (sort === 'priority' &&
+      typeof value === 'number' &&
+      Number.isInteger(value) &&
+      value >= 0 &&
+      value <= 3) ||
+    (sort === 'dueDate' && typeof value === 'string' && isValidCalendarDate(value)) ||
+    ((sort === 'createdAt' || sort === 'updatedAt') &&
       typeof value === 'string' &&
-      value.length > 0);
+      value.length <= 40 &&
+      Number.isFinite(Date.parse(value)));
   if (!valueIsAcceptable) {
     throw invalidCursor(`missing ${sort} value`);
   }

@@ -1,0 +1,7 @@
+# Owner review required for CI/signing-sensitive paths (audit E-M5).
+# Takes effect with branch protection "Require review from Code Owners".
+/.github/workflows/ @KarimOmarShawky
+/.github/dependabot.yml @KarimOmarShawky
+/scripts/prepare-android-signing.mjs @KarimOmarShawky
+/mobile-app/mobile/android/app/build.gradle.kts @KarimOmarShawky
+/SECURITY.md @KarimOmarShawky

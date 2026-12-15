@@ -5,6 +5,7 @@ import 'package:lifestyle_mobile/features/auth/presentation/forgot_password_scre
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
 import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
+import 'package:lifestyle_mobile/core/theme/livora_mark.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key, this.errorMessage});
@@ -95,13 +96,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset(
-                      'assets/branding/livora_logo.png',
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.contain,
-                      excludeFromSemantics: true,
-                    ),
+                    const Center(child: LivoraMark(size: 72)),
                     const SizedBox(height: 12),
                     Text(
                       localization.appTitle,

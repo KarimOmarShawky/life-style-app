@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lifestyle_mobile/core/theme/app_theme.dart';
 import 'package:lifestyle_mobile/features/notes/data/note_model.dart';
 
 class NoteCard extends StatelessWidget {
@@ -21,7 +22,7 @@ class NoteCard extends StatelessWidget {
                   const Icon(
                     Icons.push_pin,
                     size: 16,
-                    color: Color(0xFF315C4C),
+                    color: AppTheme.accent,
                   ),
                   const SizedBox(width: 4),
                 ],

@@ -146,6 +146,13 @@ class FocusShieldBridge(private val activity: MainActivity, messenger: BinaryMes
                     }
                     else -> result.notImplemented()
                 }
+            } catch (error: IllegalArgumentException) {
+                // Validation messages here are fixed internal strings (no
+                // user content); surface them so the UI can show the real
+                // reason, e.g. an empty blocked-app list.
+                result.error("FOCUS_SHIELD_REJECTED", error.message ?: "Focus Shield request was rejected.", null)
+            } catch (error: IllegalStateException) {
+                result.error("FOCUS_SHIELD_REJECTED", error.message ?: "Focus Shield request was rejected.", null)
             } catch (_: Exception) {
                 // Never include user content in error messages or logs.
                 result.error("FOCUS_SHIELD_UNAVAILABLE", "Focus Shield action is unavailable. Check Android settings.", null)

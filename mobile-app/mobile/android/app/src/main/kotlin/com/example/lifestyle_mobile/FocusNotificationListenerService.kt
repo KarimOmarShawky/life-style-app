@@ -15,14 +15,24 @@ class FocusNotificationListenerService : NotificationListenerService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        FocusShieldEvents.onSessionEnded = { replies.clear() }
+        FocusShieldEvents.onSessionEnded = {
+            replies.clear()
+            releaseSnoozedInternal()
+        }
         FocusShieldSessionStore(this).rearmAfterBoot()
     }
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
         FocusShieldSessionStore(this).rearmAfterBoot()
-        snoozeActiveBlockedInternal()
+        if (FocusShieldSessionStore(this).current().active) {
+            snoozeActiveBlockedInternal()
+        } else {
+            // Session ended while this listener was disconnected (or the
+            // process died): bring back what we snoozed instead of leaving
+            // it hidden until the original end time.
+            releaseSnoozedInternal()
+        }
     }
 
     /** Mutes a blocked package's notification until the session ends by
@@ -36,10 +46,38 @@ class FocusNotificationListenerService : NotificationListenerService() {
             .coerceAtLeast(1)
         return try {
             snoozeNotification(sbn.key, duration)
+            rememberSnoozed(sbn.key)
             replies.remove(sbn.key)
             FocusShieldEvents.removeNotification(sbn.key)
             true
         } catch (_: RuntimeException) { false }
+    }
+    // Keys only (package/id/tag, no content), persisted so an early end
+    // after process death can still release exactly what we snoozed.
+    private fun snoozedPrefs() =
+        getSharedPreferences("focus_shield_prefs", Context.MODE_PRIVATE)
+    private fun rememberSnoozed(key: String) {
+        val prefs = snoozedPrefs()
+        val keys = (prefs.getStringSet(SNOOZED_KEYS, emptySet()) ?: emptySet())
+            .toMutableSet()
+        if (keys.size >= MAX_SNOOZED_KEYS) keys.remove(keys.first())
+        keys.add(key)
+        prefs.edit().putStringSet(SNOOZED_KEYS, keys).apply()
+    }
+    /** Early end: Android has no public unsnooze API, but re-snoozing an
+     *  already-snoozed notification reschedules it (Android 11+), so a
+     *  1 ms re-snooze brings it back now instead of at the original end. */
+    internal fun releaseSnoozedInternal() {
+        val prefs = snoozedPrefs()
+        val keys = prefs.getStringSet(SNOOZED_KEYS, emptySet()) ?: emptySet()
+        if (keys.isEmpty()) return
+        prefs.edit().remove(SNOOZED_KEYS).apply()
+        for (key in keys) {
+            try { snoozeNotification(key, 1) } catch (_: RuntimeException) {
+                // Notification already gone or listener not ready; the
+                // original snooze expiry remains the fallback.
+            }
+        }
     }
     internal fun snoozeActiveBlockedInternal() {
         try {
@@ -99,6 +137,12 @@ class FocusNotificationListenerService : NotificationListenerService() {
         fun snoozeActiveBlocked() {
             instance?.snoozeActiveBlockedInternal()
         }
+        /** Releases snoozed notifications when a session ends early. */
+        fun releaseSnoozed() {
+            instance?.releaseSnoozedInternal()
+        }
+        private const val SNOOZED_KEYS = "snoozedNotificationKeys"
+        private const val MAX_SNOOZED_KEYS = 200
         private data class CachedReply(val sessionId: String, val action: Notification.Action?, val capturedAt: Long)
         private val replies = BoundedMemoryCache<String, CachedReply>(100)
         private const val MAX_REPLY_AGE_MS = 5 * 60 * 1000L

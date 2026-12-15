@@ -23,9 +23,11 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     // field read while expiry is still evaluated from the cached
     // monotonic elapsedEndMs on each event.
     private var cachedState: ShieldSessionState? = null
+    @Volatile private var filterActive: Boolean? = null
     private val prefsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             cachedState = null
+            applyPackageFilter()
         }
 
     private fun currentState(): ShieldSessionState =
@@ -40,14 +42,14 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             // window event, so re-enforce periodically during the session.
             val state = currentState()
             if (state.active) {
-                // The package filter means leaving to the launcher or an
-                // allowed app produces no event, so the cached package can
-                // be stale. Ask the window what is actually foreground
-                // before enforcing; never yank the user based on a stale
-                // package, and clear it when nothing is readable.
-                foregroundPackage = rootInActiveWindow?.packageName?.toString()
+                // With canRetrieveWindowContent="false", rootInActiveWindow is
+                // always null, so do not overwrite the event-tracked package.
+                // applyPackageFilter() sets packageNames = null while active.
+                applyPackageFilter()
                 foregroundPackage?.let { enforcePackage(it) }
                 recheckHandler.postDelayed(this, RECHECK_MS)
+            } else {
+                applyPackageFilter()
             }
         }
     }
@@ -63,8 +65,8 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         // Rebind after reboot/process death: re-arm a surviving session,
         // clear an expired one, then enforce the current foreground app.
         FocusShieldSessionStore(this).rearmAfterBoot()
+        filterActive = null
         applyPackageFilter()
-        foregroundPackage = rootInActiveWindow?.packageName?.toString()
         foregroundPackage?.let { enforcePackage(it) }
         armRecheck()
     }
@@ -80,21 +82,22 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Restricts window events to the session's packages (plus this app)
-     * instead of every window change on the device: far fewer wakeups,
-     * less battery, and a smaller footprint for OEM cleaners that watch
-     * chatty accessibility services. Refreshed on connect, on session
-     * change, and whenever the bridge starts a session.
+     * Keeps canRetrieveWindowContent="false" (matching the Play Data Safety
+     * declaration). Because rootInActiveWindow is always null with that flag,
+     * listen to all package window-state changes (packageNames = null) while a
+     * session is active so leaving to the launcher or an allowed app updates
+     * foregroundPackage, and narrow back to this app alone when idle.
      */
     internal fun applyPackageFilter() {
+        val active = currentState().active
+        if (filterActive == active) return
         val info = serviceInfo ?: return
-        val packages =
-            FocusShieldSessionStore(this).current().blockedPackages + packageName
-        info.packageNames = packages.toTypedArray()
+        info.packageNames = if (active) null else arrayOf(packageName)
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         info.notificationTimeout = 0
         serviceInfo = info
+        filterActive = active
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -102,7 +105,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             foregroundPackage = event.packageName?.toString()
         }
-        if (!state.active) { lastEvents.clear(); recheckHandler.removeCallbacks(recheck); return }
+        if (!state.active) { lastEvents.clear(); recheckHandler.removeCallbacks(recheck); applyPackageFilter(); return }
         armRecheck()
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = foregroundPackage ?: return
@@ -136,6 +139,7 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     override fun onInterrupt() { lastEvents.clear() }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         recheckHandler.removeCallbacks(recheck)
+        filterActive = null
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
@@ -179,10 +183,6 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         fun scheduleBypassRecheck(packageName: String, untilElapsedMs: Long) {
             handler.postDelayed({
                 val service = instance
-                if (service != null) {
-                    service.foregroundPackage =
-                        service.rootInActiveWindow?.packageName?.toString()
-                }
                 if (service != null && service.foregroundPackage == packageName) {
                     val state = FocusShieldSessionStore(service).current()
                     if (state.tempBypassPackage == packageName && state.tempBypassUntilElapsedMs == untilElapsedMs) service.enforcePackage(packageName)

@@ -40,6 +40,12 @@ class FocusShieldAccessibilityService : AccessibilityService() {
             // window event, so re-enforce periodically during the session.
             val state = currentState()
             if (state.active) {
+                // The package filter means leaving to the launcher or an
+                // allowed app produces no event, so the cached package can
+                // be stale. Ask the window what is actually foreground
+                // before enforcing; never yank the user based on a stale
+                // package, and clear it when nothing is readable.
+                foregroundPackage = rootInActiveWindow?.packageName?.toString()
                 foregroundPackage?.let { enforcePackage(it) }
                 recheckHandler.postDelayed(this, RECHECK_MS)
             }
@@ -173,6 +179,10 @@ class FocusShieldAccessibilityService : AccessibilityService() {
         fun scheduleBypassRecheck(packageName: String, untilElapsedMs: Long) {
             handler.postDelayed({
                 val service = instance
+                if (service != null) {
+                    service.foregroundPackage =
+                        service.rootInActiveWindow?.packageName?.toString()
+                }
                 if (service != null && service.foregroundPackage == packageName) {
                     val state = FocusShieldSessionStore(service).current()
                     if (state.tempBypassPackage == packageName && state.tempBypassUntilElapsedMs == untilElapsedMs) service.enforcePackage(packageName)

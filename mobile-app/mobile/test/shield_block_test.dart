@@ -140,7 +140,7 @@ void main() {
     final data = container.read(focusShieldProvider).requireValue;
     expect(data.shield.active, isFalse);
     expect(fake.calls, isNot(contains('startShield')));
-    expect(data.platformError, contains('Shield could not start'));
+    expect(data.platformError, contains('No blocked apps selected'));
     await controller.finishTimer(completed: false);
   });
 

@@ -20,7 +20,7 @@ class LifeStyleAppWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val action = intent.action
-        if (action == Intent.ACTION_BOOT_COMPLETED) FocusShieldSessionStore(context).rearmAfterBoot()
+        if (action in REARM_ACTIONS) FocusShieldSessionStore(context).rearmAfterBoot()
         if (action != null && action in REDRAW_ACTIONS) updateAll(context)
     }
     companion object {
@@ -28,10 +28,15 @@ class LifeStyleAppWidgetProvider : AppWidgetProvider() {
         private const val PREFS = "lifestyle_widget_prefs"
         // Redraw from stored data: the shield changed, the device language changed (when the widget follows it),
         // or the clock moved, which can expire the day's task snapshot.
+        private val REARM_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON"
+        )
         private val REDRAW_ACTIONS = setOf(
             SHIELD_CHANGED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCALE_CHANGED,
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED
-        )
+        ) + REARM_ACTIONS
         private val TASK_LINES = intArrayOf(R.id.widget_task_1, R.id.widget_task_2, R.id.widget_task_3)
         private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
         fun saveDisplayData(context: Context, data: Map<*, *>) {

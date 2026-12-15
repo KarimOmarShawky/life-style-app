@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
@@ -320,6 +321,17 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
                 platformError: permissions['notificationListener'] == true
                     ? null
                     : 'Notification access is off, so blocked-app notifications cannot be muted during focus.'));
+          } on StateError catch (error) {
+            // Keep the specific, actionable reason (empty blocked list,
+            // accessibility off) instead of swallowing it into a generic
+            // permissions message the user cannot act on.
+            state = AsyncData(data.copyWith(
+                platformError:
+                    '${error.message} The focus timer still works.'));
+          } on PlatformException catch (error) {
+            state = AsyncData(data.copyWith(
+                platformError:
+                    'Shield could not start: ${error.message ?? error.code}. The focus timer still works.'));
           } catch (_) {
             state = AsyncData(data.copyWith(
                 platformError:

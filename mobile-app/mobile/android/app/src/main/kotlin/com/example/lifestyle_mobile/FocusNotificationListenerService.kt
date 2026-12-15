@@ -12,6 +12,8 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 
 class FocusNotificationListenerService : NotificationListenerService() {
+    @Volatile private var listenerConnected = false
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -24,6 +26,7 @@ class FocusNotificationListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        listenerConnected = true
         FocusShieldSessionStore(this).rearmAfterBoot()
         if (FocusShieldSessionStore(this).current().active) {
             snoozeActiveBlockedInternal()
@@ -68,16 +71,19 @@ class FocusNotificationListenerService : NotificationListenerService() {
      *  already-snoozed notification reschedules it (Android 11+), so a
      *  1 ms re-snooze brings it back now instead of at the original end. */
     internal fun releaseSnoozedInternal() {
+        // Keep persisted keys if disconnected so onListenerConnected() can
+        // release them once the system rebinds.
+        if (!listenerConnected) return
         val prefs = snoozedPrefs()
-        val keys = prefs.getStringSet(SNOOZED_KEYS, emptySet()) ?: emptySet()
+        val keys = prefs.getStringSet(SNOOZED_KEYS, emptySet())?.toSet() ?: emptySet()
         if (keys.isEmpty()) return
-        prefs.edit().remove(SNOOZED_KEYS).apply()
         for (key in keys) {
             try { snoozeNotification(key, 1) } catch (_: RuntimeException) {
                 // Notification already gone or listener not ready; the
                 // original snooze expiry remains the fallback.
             }
         }
+        prefs.edit().remove(SNOOZED_KEYS).apply()
     }
     internal fun snoozeActiveBlockedInternal() {
         try {
@@ -124,8 +130,9 @@ class FocusNotificationListenerService : NotificationListenerService() {
         if (!active) { replies.clear(); return }
         if (cached != null) FocusShieldEvents.emit(mapOf("type" to "removed", "key" to sbn.key, "sessionId" to cached.sessionId))
     }
-    override fun onListenerDisconnected() { replies.clear(); super.onListenerDisconnected() }
+    override fun onListenerDisconnected() { listenerConnected = false; replies.clear(); super.onListenerDisconnected() }
     override fun onDestroy() {
+        listenerConnected = false
         if (instance === this) instance = null
         replies.clear(); super.onDestroy()
     }

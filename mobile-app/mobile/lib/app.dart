@@ -50,8 +50,8 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
       // for returning from the native block overlay. Consume each request
       // once per authenticated transition so an already-open app actually
       // moves to Focus instead of dropping the event.
-      final requests = ref.watch(focusShieldProvider.select(
-          (value) => value.asData?.value.focusNavigationRequests ?? 0));
+      final requests = ref.watch(focusShieldProvider
+          .select((value) => value.asData?.value.focusNavigationRequests ?? 0));
       if (requests > 0) {
         final key = '$transition:$requests';
         if (_handledFocusNavigation != key) {

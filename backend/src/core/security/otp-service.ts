@@ -9,18 +9,20 @@
 import { randomBytes, randomInt, createHmac, timingSafeEqual } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { getEnv } from '../../config/env.js';
+import { waitForRedisReady } from '../../infrastructure/redis/redis-client.js';
 import { AppError } from '../errors/app-error.js';
 
 /**
- * Hard deadline for one OTP Redis command (audit R3-H1). Production wiring
- * puts the store on the fail-fast client (250ms commandTimeout, offline
- * queue off); this race is the guarantee that does not depend on client
- * options, so a hung/refused Redis can never hold a forgot/reset request
- * (and its load-shedding slot) until the 60s request timeout. On deadline
- * or Redis error the store fails closed with 503: no code is issued,
- * verified, or consumed on an unconfirmed Redis result.
+ * Hard deadline for one OTP Redis operation including waiting for a lazy or
+ * waking connection to become ready (audit R3-H1). Production wiring puts the
+ * store on the dedicated bounded OTP client (3s commandTimeout, 5s
+ * connectTimeout, offline queue off); this race is the guarantee that does not
+ * depend on client options, so a hung/refused Redis can never hold a
+ * forgot/reset request (and its load-shedding slot) until the 60s request
+ * timeout. On deadline or Redis error the store fails closed with 503: no code
+ * is issued, verified, or consumed on an unconfirmed Redis result.
  */
-export const OTP_COMMAND_DEADLINE_MS = 1000;
+export const OTP_COMMAND_DEADLINE_MS = 5000;
 
 /**
  * Cross-code per-account verification budget (AUD-03). The per-code 5-attempt
@@ -140,7 +142,13 @@ export class RedisOtpStore implements OtpStore {
 
   private async command<T>(operation: () => Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
+    const deadline = Date.now() + this.deadlineMs;
     try {
+      const ready = await waitForRedisReady(this.redis, this.deadlineMs);
+      const remaining = deadline - Date.now();
+      if (!ready || remaining <= 0) {
+        throw new Error('OTP Redis deadline');
+      }
       const pending = operation();
       // If the deadline wins, a later rejection must not surface as an
       // unhandled rejection.
@@ -148,7 +156,7 @@ export class RedisOtpStore implements OtpStore {
       return await Promise.race([
         pending,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('OTP Redis deadline')), this.deadlineMs);
+          timer = setTimeout(() => reject(new Error('OTP Redis deadline')), remaining);
         })
       ]);
     } catch {

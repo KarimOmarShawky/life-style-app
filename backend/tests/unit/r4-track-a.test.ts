@@ -13,7 +13,7 @@ import type { Redis } from 'ioredis';
 
 import { RedisOtpStore } from '../../src/core/security/otp-service.js';
 import { AppError } from '../../src/core/errors/app-error.js';
-import { checkRedisHealth } from '../../src/infrastructure/redis/redis-client.js';
+import { checkRedisHealth, otpRedisOptions } from '../../src/infrastructure/redis/redis-client.js';
 import {
   createIdempotencyMiddleware,
   isIdempotencyApplicable,
@@ -73,6 +73,54 @@ describe('R3-H1 OTP commands settle fast and fail closed when Redis is hung/refu
     expect((error as AppError).httpStatus).toBe(503);
     expect((error as AppError).safeMessage).not.toContain('secret');
     await expect(store.acquireCooldown('u1')).rejects.toMatchObject({ httpStatus: 503 });
+  });
+
+  it('OTP Redis options stay strictly bounded with offline queue disabled', () => {
+    const options = otpRedisOptions();
+    expect(options.commandTimeout).toBe(3000);
+    expect(options.connectTimeout).toBe(5000);
+    expect(options.enableOfflineQueue).toBe(false);
+    expect(options.maxRetriesPerRequest).toBe(1);
+    expect(options.lazyConnect).toBe(true);
+  });
+
+  it('cold start: waits for a lazy/waking Redis client within the deadline, then fails closed if never ready', async () => {
+    const { EventEmitter } = await import('node:events');
+    const waking = new EventEmitter() as InstanceType<typeof EventEmitter> & {
+      status: string;
+      connect: () => Promise<void>;
+      set: () => Promise<string>;
+    };
+    waking.status = 'wait';
+    waking.connect = vi.fn(async () => {
+      waking.status = 'connecting';
+      setTimeout(() => {
+        waking.status = 'ready';
+        waking.emit('ready');
+      }, 25);
+    });
+    waking.set = vi.fn(async () => {
+      if (waking.status !== 'ready') throw new Error("Stream isn't writeable");
+      return 'OK';
+    });
+
+    const token = await new RedisOtpStore(waking as unknown as Redis, 500).acquireCooldown('u1');
+    expect(token).toEqual(expect.any(String));
+    expect(waking.connect).toHaveBeenCalledTimes(1);
+    expect(waking.listenerCount('ready')).toBe(0);
+
+    const dead = new EventEmitter() as InstanceType<typeof EventEmitter> & {
+      status: string;
+      set: () => Promise<string>;
+    };
+    dead.status = 'reconnecting';
+    dead.set = vi.fn(async () => 'OK');
+    await expect(
+      new RedisOtpStore(dead as unknown as Redis, 40).acquireCooldown('u1')
+    ).rejects.toMatchObject({ httpStatus: 503 });
+    expect(dead.set).not.toHaveBeenCalled();
+    expect(dead.listenerCount('ready')).toBe(0);
+    expect(dead.listenerCount('end')).toBe(0);
   });
 });
 

@@ -24,6 +24,13 @@ Task _task(String id,
         status: status,
         priority: priority,
         version: 1);
+class _SourceTasksNotifier extends TasksNotifier {
+  _SourceTasksNotifier(this.source);
+  final StateProvider<List<Task>> source;
+  @override
+  Future<List<Task>> build() async => ref.watch(source);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('widget exposes only score, XP, level, language and the next tasks', () {
@@ -101,7 +108,7 @@ void main() {
     final container = ProviderContainer(overrides: [
       focusAccountIdProvider.overrideWithValue('widget-test'),
       focusShieldPlatformProvider.overrideWithValue(fake),
-      tasksProvider.overrideWith((ref) async => ref.watch(source))
+      tasksProvider.overrideWith(() => _SourceTasksNotifier(source))
     ]);
     final subscription = container.listen(homeWidgetSyncProvider, (_, __) {});
     addTearDown(() async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:lifestyle_mobile/features/focus_shield/focus_shield_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -247,7 +248,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                                 await ref
                                     .read(tasksRepositoryProvider)
                                     .deleteTask(task.id);
-                                ref.invalidate(tasksProvider);
+                                ref
+                                    .read(tasksProvider.notifier)
+                                    .removeTask(task.id);
                               },
                             );
                           },
@@ -580,21 +583,40 @@ class _TaskTile extends ConsumerStatefulWidget {
 
 class _TaskTileState extends ConsumerState<_TaskTile> {
   bool _saving = false;
+  bool? _optimisticDone;
+
+  @override
+  void didUpdateWidget(covariant _TaskTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_optimisticDone != null && widget.task.isDone == _optimisticDone) {
+      _optimisticDone = null;
+    }
+  }
 
   Future<void> _setDone(bool done) async {
-    setState(() => _saving = true);
+    // Optimistic UI: the checkbox and strike-through respond in the same
+    // frame as the tap. The PATCH still carries the task version, and a
+    // failure rolls the tile back and reconciles from the server.
+    setState(() {
+      _saving = true;
+      _optimisticDone = done;
+    });
     try {
-      await ref.read(tasksRepositoryProvider).setDone(widget.task, done);
-      if (done) ref.recordProductEvent(ProductEvent.taskCompleted);
+      final updated =
+          await ref.read(tasksRepositoryProvider).setDone(widget.task, done);
+      ref.read(tasksProvider.notifier).replaceTask(updated);
       if (done) {
-        await ref
+        ref.recordProductEvent(ProductEvent.taskCompleted);
+        HapticFeedback.lightImpact();
+        // XP persistence must not keep the completed task looking stuck.
+        unawaited(ref
             .read(focusShieldProvider.notifier)
-            .taskCompleted(widget.task.id);
+            .taskCompleted(widget.task.id)
+            .catchError((_) {}));
       }
-      ref.invalidate(tasksProvider);
-      if (done) HapticFeedback.lightImpact();
     } catch (error) {
       if (mounted) {
+        setState(() => _optimisticDone = null);
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(_safeMessage(error))));
         ref.invalidate(tasksProvider);
@@ -632,7 +654,7 @@ class _TaskTileState extends ConsumerState<_TaskTile> {
             child: CheckboxListTile(
               value: widget.isSelectionMode
                   ? widget.isSelected
-                  : widget.task.isDone,
+                  : (_optimisticDone ?? widget.task.isDone),
               onChanged: _saving
                   ? null
                   : (value) {
@@ -642,17 +664,14 @@ class _TaskTileState extends ConsumerState<_TaskTile> {
                         _setDone(value ?? false);
                       }
                     },
-              secondary: _saving
-                  ? const SizedBox.square(
-                      dimension: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : null,
+              // No spinner: optimistic state already shows the result.
+              secondary: null,
               title: Text(
                 widget.task.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: widget.task.isDone && !widget.isSelectionMode
+                style: (_optimisticDone ?? widget.task.isDone) &&
+                        !widget.isSelectionMode
                     ? TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         decoration: TextDecoration.lineThrough,

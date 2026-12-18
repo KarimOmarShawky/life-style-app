@@ -33,6 +33,8 @@ class ShieldDecisionEngine {
         return true
     }
 
+    fun safePackagesForOverlay(): Set<String> = SAFE_PACKAGES
+
     companion object {
         const val DEBOUNCE_MS = 1500L
         /** Persisted session survives reboot iff its end is still ahead. */

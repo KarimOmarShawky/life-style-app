@@ -33,6 +33,8 @@ class FocusData {
       this.shield = const ShieldState(),
       this.inbox = const {},
       this.lastInterceptPackage,
+      this.lastInterceptOverlayShown = false,
+      this.focusNavigationRequests = 0,
       this.platformError})
       : ledger = ledger ?? XpLedger(),
         // Starts empty in storage; beginTimer seeds it from the default
@@ -47,6 +49,8 @@ class FocusData {
   final ShieldState shield;
   final Map<String, FocusInboxMessage> inbox;
   final String? lastInterceptPackage;
+  final bool lastInterceptOverlayShown;
+  final int focusNavigationRequests;
   final String? platformError;
 
   FocusData copyWith(
@@ -58,6 +62,8 @@ class FocusData {
           ShieldState? shield,
           Map<String, FocusInboxMessage>? inbox,
           String? lastInterceptPackage,
+          bool? lastInterceptOverlayShown,
+          int? focusNavigationRequests,
           String? platformError}) =>
       FocusData(
           ledger: ledger ?? this.ledger,
@@ -69,6 +75,10 @@ class FocusData {
           inbox: inbox ?? this.inbox,
           lastInterceptPackage:
               lastInterceptPackage ?? this.lastInterceptPackage,
+          lastInterceptOverlayShown:
+              lastInterceptOverlayShown ?? this.lastInterceptOverlayShown,
+          focusNavigationRequests:
+              focusNavigationRequests ?? this.focusNavigationRequests,
           platformError: platformError);
 }
 
@@ -209,7 +219,9 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
       data = data.copyWith(
           shield: after.shield,
           inbox: identical(data.inbox, before.inbox) ? after.inbox : data.inbox,
-          lastInterceptPackage: after.lastInterceptPackage);
+          lastInterceptPackage: after.lastInterceptPackage,
+          lastInterceptOverlayShown: after.lastInterceptOverlayShown,
+          focusNavigationRequests: after.focusNavigationRequests);
     }
     state = AsyncData(data);
   }
@@ -516,9 +528,13 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
         event['sessionId'] != data.shield.sessionId) {
       return;
     }
-    if (event['type'] == 'intercept') {
+    if (event['type'] == 'navigateFocus') {
+      state = AsyncData(data.copyWith(
+          focusNavigationRequests: data.focusNavigationRequests + 1));
+    } else if (event['type'] == 'intercept') {
       state = AsyncData(data.copyWith(
           lastInterceptPackage: event['packageName'] as String,
+          lastInterceptOverlayShown: event['overlayShown'] == true,
           shield: ShieldState.fromJson(event)));
     } else if (event['type'] == 'inbox') {
       if (event['sessionId'] != data.shield.sessionId || !data.shield.active) {

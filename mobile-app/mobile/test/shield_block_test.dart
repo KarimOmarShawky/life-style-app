@@ -191,4 +191,105 @@ void main() {
       await fake.dispose();
     }
   });
+
+  testWidgets('native overlay intercept does not duplicate Flutter dialog',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final fake = FakeFocusShieldPlatform();
+    final container = ProviderContainer(overrides: [
+      focusAccountIdProvider.overrideWithValue('overlay-dialog-test'),
+      focusShieldPlatformProvider.overrideWithValue(fake),
+    ]);
+    try {
+      await container.read(focusShieldProvider.future);
+      final controller = container.read(focusShieldProvider.notifier);
+      await controller.setEnabled(true);
+      await controller.beginTimer(
+          id: 'overlay-session', taskTitle: 'Study', seconds: 3600);
+      await tester.pumpWidget(UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: FocusShieldScreen())));
+      await tester.pumpAndSettle();
+      fake.controller.add({
+        'schemaVersion': 1,
+        'type': 'intercept',
+        'sessionId': 'overlay-session',
+        'packageName': 'com.facebook.katana',
+        'overlayShown': true,
+        'active': true,
+        'blockedAttemptsCount': 1,
+        'manualBypassesCount': 0,
+        'endTimestampMs':
+            DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
+      });
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(container.read(focusShieldProvider).requireValue
+          .lastInterceptOverlayShown, isTrue);
+      await controller.finishTimer(completed: false);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await fake.dispose();
+    }
+  });
+
+  testWidgets('retained fallback intercept shows when screen is built later',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final fake = FakeFocusShieldPlatform();
+    final container = ProviderContainer(overrides: [
+      focusAccountIdProvider.overrideWithValue('retained-dialog-test'),
+      focusShieldPlatformProvider.overrideWithValue(fake),
+    ]);
+    try {
+      await container.read(focusShieldProvider.future);
+      final controller = container.read(focusShieldProvider.notifier);
+      await controller.setEnabled(true);
+      await controller.beginTimer(
+          id: 'retained-session', taskTitle: 'Study', seconds: 3600);
+      fake.controller.add({
+        'schemaVersion': 1,
+        'type': 'intercept',
+        'sessionId': 'retained-session',
+        'packageName': 'com.facebook.katana',
+        'overlayShown': false,
+        'active': true,
+        'blockedAttemptsCount': 1,
+        'manualBypassesCount': 0,
+        'endTimestampMs':
+            DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
+      });
+      await tester.pump();
+      await tester.pumpWidget(UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: FocusShieldScreen())));
+      await tester.pumpAndSettle();
+      expect(find.text('You are in focus time'), findsOneWidget);
+      expect(find.text('Back to focus'), findsOneWidget);
+      await tester.tap(find.text('Back to focus'));
+      await tester.pumpAndSettle();
+      await controller.finishTimer(completed: false);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+      await fake.dispose();
+    }
+  });
+
+  test('navigateFocus event is retained as a navigation request', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fake = FakeFocusShieldPlatform();
+    final container = ProviderContainer(overrides: [
+      focusAccountIdProvider.overrideWithValue('navigate-focus-test'),
+      focusShieldPlatformProvider.overrideWithValue(fake),
+    ]);
+    addTearDown(container.dispose);
+    addTearDown(fake.dispose);
+    await container.read(focusShieldProvider.future);
+    fake.controller.add({'schemaVersion': 1, 'type': 'navigateFocus'});
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(focusShieldProvider).requireValue
+        .focusNavigationRequests, 1);
+  });
 }

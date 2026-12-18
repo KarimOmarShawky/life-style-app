@@ -24,6 +24,7 @@ Task _task(String id,
         status: status,
         priority: priority,
         version: 1);
+
 class _SourceTasksNotifier extends TasksNotifier {
   _SourceTasksNotifier(this.source);
   final StateProvider<List<Task>> source;

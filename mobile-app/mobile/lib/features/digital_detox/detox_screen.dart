@@ -572,9 +572,8 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
         const Divider(height: 32),
         if (session != null) ...[
           Text(
-            l10n
-                .tr('detoxSessionLabel')
-                .replaceAll('{state}', l10n.tr(_detoxStateKey(sessionView.state!))),
+            l10n.tr('detoxSessionLabel').replaceAll(
+                '{state}', l10n.tr(_detoxStateKey(sessionView.state!))),
             style: Theme.of(context).textTheme.titleLarge,
           ),
           Text(
@@ -598,8 +597,8 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
           ),
           _DetoxCountdown(
             totalSeconds: total,
-            active: sessionView.running ||
-                sessionView.state == DetoxState.PAUSED,
+            active:
+                sessionView.running || sessionView.state == DetoxState.PAUSED,
           ),
           Text(_detoxRestrictionSummary(l10n, session)),
           if (sessionView.state == DetoxState.FOCUS_PARTIAL ||
@@ -617,30 +616,23 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
             children: [
               if (sessionView.running)
                 OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => controller.run(session.pause),
+                  onPressed: busy ? null : () => controller.run(session.pause),
                   child: Text(l10n.tr('detoxPause')),
                 ),
               if (sessionView.state == DetoxState.PAUSED)
                 FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => controller.run(session.resume),
+                  onPressed: busy ? null : () => controller.run(session.resume),
                   child: Text(l10n.tr('detoxResume')),
                 ),
               if (configured)
                 OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => controller.run(session.stop),
+                  onPressed: busy ? null : () => controller.run(session.stop),
                   child: Text(l10n.tr('detoxStop')),
                 ),
               if (sessionView.state == DetoxState.COMPLETED)
                 FilledButton(
-                  onPressed: busy
-                      ? null
-                      : () => controller.run(session.continueCycle),
+                  onPressed:
+                      busy ? null : () => controller.run(session.continueCycle),
                   child: Text(l10n.tr('detoxContinueCycle')),
                 ),
             ],
@@ -655,7 +647,7 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
         if (busy) const LinearProgressIndicator(),
         if (operationError != null)
           Text(
-            l10n.tr(operationError!),
+            l10n.tr(operationError),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
       ],
@@ -673,8 +665,8 @@ class _DetoxCountdown extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Isolated per-second rebuild: only this text/progress pair updates
     // while a session runs, not the whole Focus tab panel.
-    final remaining = ref.watch(detoxProvider
-        .select((value) => value.session?.remainingSeconds ?? 0));
+    final remaining = ref.watch(
+        detoxProvider.select((value) => value.session?.remainingSeconds ?? 0));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

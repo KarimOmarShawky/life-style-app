@@ -43,7 +43,7 @@ jobs:
       REDIS_URL: redis://localhost:6379/15
       LOG_LEVEL: silent
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -103,7 +103,7 @@ jobs:
       run:
         working-directory: mobile-app/mobile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           # Pinned (owner decision 2026-11-11): Flutter 3.50.0 deprecates
@@ -125,7 +125,7 @@ jobs:
       run:
         working-directory: mobile-app/mobile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           # Pinned (owner decision 2026-11-11): Flutter 3.50.0 deprecates

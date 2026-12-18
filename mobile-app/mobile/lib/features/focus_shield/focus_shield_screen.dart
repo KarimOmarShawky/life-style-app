@@ -24,6 +24,7 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
   String? _error;
   Map<String, dynamic> _permissions = const {};
   int _blockDialogAttempts = -1;
+  bool _blockDialogShowing = false;
 
   @override
   void initState() {
@@ -155,36 +156,58 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
         FocusBadge.taskCrusher => l10n.tr('shieldBadgeCrusher'),
       };
 
+  void _maybeShowBlockDialog(FocusData data) {
+    // Native Accessibility overlay is the primary block message. This
+    // Flutter dialog is only the fallback when native could not show it.
+    // Checking retained provider state here (not only ref.listen changes)
+    // also covers an intercept that arrived before this screen was built
+    // or while the app was backgrounded. Deliberately NO end-session
+    // option: cancelling is only possible inside Livora itself.
+    if (!data.shield.active ||
+        data.lastInterceptPackage == null ||
+        data.shield.blockedAttemptsCount == _blockDialogAttempts) {
+      return;
+    }
+    _blockDialogAttempts = data.shield.blockedAttemptsCount;
+    if (data.lastInterceptOverlayShown || _blockDialogShowing) return;
+    _blockDialogShowing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _blockDialogShowing = false;
+        return;
+      }
+      final l10n = AppLocalizations.of(context);
+      try {
+        await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+                  title: Text(l10n.tr('shieldBlockTitle')),
+                  content: Text(l10n.tr('shieldBlockBody')),
+                  actions: [
+                    FilledButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: Text(l10n.tr('shieldBlockBack')))
+                  ],
+                ));
+      } finally {
+        _blockDialogShowing = false;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final asyncData = ref.watch(focusShieldProvider);
+    final retainedData = asyncData.asData?.value;
+    if (retainedData != null) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _maybeShowBlockDialog(retainedData));
+    }
     ref.listen(focusShieldProvider, (previous, next) {
       final data = next.asData?.value;
-      // Block message on a fresh intercept. Deliberately NO end-session
-      // option here: cancelling is only possible inside Livora itself.
-      if (data != null &&
-          data.shield.active &&
-          data.lastInterceptPackage != null &&
-          data.shield.blockedAttemptsCount != _blockDialogAttempts) {
-        _blockDialogAttempts = data.shield.blockedAttemptsCount;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          final l10n = AppLocalizations.of(context);
-          showDialog<void>(
-              context: context,
-              barrierDismissible: false,
-              builder: (context) => AlertDialog(
-                    title: Text(l10n.tr('shieldBlockTitle')),
-                    content: Text(l10n.tr('shieldBlockBody')),
-                    actions: [
-                      FilledButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(l10n.tr('shieldBlockBack')))
-                    ],
-                  ));
-        });
-      }
+      if (data != null) _maybeShowBlockDialog(data);
       if (data != null && !data.shield.active && _drafts.isNotEmpty) {
         for (final draft in _drafts.values) {
           draft.dispose();

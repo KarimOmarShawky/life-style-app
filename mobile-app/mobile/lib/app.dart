@@ -1,4 +1,5 @@
 import 'package:lifestyle_mobile/features/digital_detox/detox_provider.dart';
+import 'package:lifestyle_mobile/features/focus_shield/focus_shield_provider.dart';
 import 'package:lifestyle_mobile/features/focus_shield/home_widget_sync.dart';
 import 'package:lifestyle_mobile/features/more/presentation/daily_plan_screen.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,8 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
   int _lastTransition = 0;
   bool _hadAuthenticatedUser = false;
   bool _initialLinkAllowed = true;
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  String? _handledFocusNavigation;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +46,21 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
     if (authState.asData?.value != null) {
       ref.watch(homeWidgetSyncProvider);
       ref.watch(detoxProvider);
+      // MainActivity emits navigateFocus for widget/notification links and
+      // for returning from the native block overlay. Consume each request
+      // once per authenticated transition so an already-open app actually
+      // moves to Focus instead of dropping the event.
+      final requests = ref.watch(focusShieldProvider.select(
+          (value) => value.asData?.value.focusNavigationRequests ?? 0));
+      if (requests > 0) {
+        final key = '$transition:$requests';
+        if (_handledFocusNavigation != key) {
+          _handledFocusNavigation = key;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _navigatorKey.currentState?.pushNamed('/focus');
+          });
+        }
+      }
     }
     // Preserve a cold launch link across the first sign-in if the app started
     // signed out, but never replay it after an authenticated session changes.
@@ -60,6 +78,7 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
 
     return MaterialApp(
       key: ValueKey<int>(transition),
+      navigatorKey: _navigatorKey,
       title: 'Livora',
       debugShowCheckedModeBanner: false,
       locale: settings.locale,

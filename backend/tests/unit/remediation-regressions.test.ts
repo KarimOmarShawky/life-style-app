@@ -112,7 +112,7 @@ describe('R-02 / R-03 / R-09 reset delivery boundary', () => {
     expect(existsSync(new URL('../../src/jobs/email-queue.ts', import.meta.url))).toBe(false);
     const container = source('backend/src/container.ts');
     expect(container).not.toContain('QueuedEmailSender');
-    expect(container).toContain('overrides?.emailSender ?? new SmtpEmailSender()');
+    expect(container).toContain('overrides?.emailSender ?? createEmailSender()');
     expect(source('backend/src/worker.ts')).not.toContain('PasswordResetEmailJob');
   });
   it('sends a reset message only through the injected SMTP transport', async () => {

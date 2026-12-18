@@ -52,73 +52,72 @@ class FocusHomeScreen extends ConsumerWidget {
     }));
 
     final sections = <Widget>[
-          if (shieldBanner.active)
-            _ActiveBanner(
-              title: shieldBanner.title.isEmpty
-                  ? l10n.tr('focusHubActiveSession')
-                  : shieldBanner.title,
-              remainingSeconds: ((shieldBanner.endTimestampMs -
-                          DateTime.now().millisecondsSinceEpoch) ~/
-                      1000)
-                  .clamp(0, 86400),
-              onEnd: () =>
-                  ref.read(focusShieldProvider.notifier).endShieldNow(),
-            ),
-          if (detoxBanner.running)
-            _ActiveBanner(
-              title: l10n.tr('detoxTitle'),
-              remainingSeconds: detoxBanner.remainingSeconds,
-              onEnd: () {
-                final detox = ref.read(detoxProvider);
-                final session = detox.session;
-                if (session != null) detox.run(session.stop);
-              },
-            ),
-          const RepaintBoundary(child: DigitalDetoxPanel()),
-          const SizedBox(height: 24),
-          _FocusNavCard(
-            icon: Icons.timer_outlined,
-            title: l10n.focusTimer,
-            subtitle: l10n.tr('focusHubTimerSubtitle'),
-            builder: (_) => const FocusTimerScreen(),
-          ),
-          _FocusNavCard(
-            icon: Icons.shield_outlined,
-            title: l10n.tr('shieldTitle'),
-            subtitle: l10n.tr('focusHubShieldSubtitle'),
-            builder: (_) => const FocusShieldScreen(),
-          ),
-          _FocusNavCard(
-            icon: Icons.history,
-            title: l10n.focusHistoryTitle,
-            subtitle: l10n.focusHistorySubtitle,
-            builder: (_) => const FocusHistoryScreen(),
-          ),
-          if (lastSession != null) ...[
-            const SizedBox(height: 8),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.tr('focusHubLastSession'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      l10n
-                          .tr('focusHubSessionSummary')
-                          .replaceAll('{minutes}', '${lastSession.minutes}')
-                          .replaceAll('{attempts}', '${lastSession.attempts}'),
-                    ),
-                  ],
+      if (shieldBanner.active)
+        _ActiveBanner(
+          title: shieldBanner.title.isEmpty
+              ? l10n.tr('focusHubActiveSession')
+              : shieldBanner.title,
+          remainingSeconds: ((shieldBanner.endTimestampMs -
+                      DateTime.now().millisecondsSinceEpoch) ~/
+                  1000)
+              .clamp(0, 86400),
+          onEnd: () => ref.read(focusShieldProvider.notifier).endShieldNow(),
+        ),
+      if (detoxBanner.running)
+        _ActiveBanner(
+          title: l10n.tr('detoxTitle'),
+          remainingSeconds: detoxBanner.remainingSeconds,
+          onEnd: () {
+            final detox = ref.read(detoxProvider);
+            final session = detox.session;
+            if (session != null) detox.run(session.stop);
+          },
+        ),
+      const RepaintBoundary(child: DigitalDetoxPanel()),
+      const SizedBox(height: 24),
+      _FocusNavCard(
+        icon: Icons.timer_outlined,
+        title: l10n.focusTimer,
+        subtitle: l10n.tr('focusHubTimerSubtitle'),
+        builder: (_) => const FocusTimerScreen(),
+      ),
+      _FocusNavCard(
+        icon: Icons.shield_outlined,
+        title: l10n.tr('shieldTitle'),
+        subtitle: l10n.tr('focusHubShieldSubtitle'),
+        builder: (_) => const FocusShieldScreen(),
+      ),
+      _FocusNavCard(
+        icon: Icons.history,
+        title: l10n.focusHistoryTitle,
+        subtitle: l10n.focusHistorySubtitle,
+        builder: (_) => const FocusHistoryScreen(),
+      ),
+      if (lastSession != null) ...[
+        const SizedBox(height: 8),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.tr('focusHubLastSession'),
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-              ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n
+                      .tr('focusHubSessionSummary')
+                      .replaceAll('{minutes}', '${lastSession.minutes}')
+                      .replaceAll('{attempts}', '${lastSession.attempts}'),
+                ),
+              ],
             ),
-          ],
+          ),
+        ),
+      ],
     ];
 
     return Scaffold(

@@ -224,8 +224,12 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
-      expect(container.read(focusShieldProvider).requireValue
-          .lastInterceptOverlayShown, isTrue);
+      expect(
+          container
+              .read(focusShieldProvider)
+              .requireValue
+              .lastInterceptOverlayShown,
+          isTrue);
       await controller.finishTimer(completed: false);
     } finally {
       await tester.pumpWidget(const SizedBox());
@@ -289,7 +293,11 @@ void main() {
     await container.read(focusShieldProvider.future);
     fake.controller.add({'schemaVersion': 1, 'type': 'navigateFocus'});
     await Future<void>.delayed(Duration.zero);
-    expect(container.read(focusShieldProvider).requireValue
-        .focusNavigationRequests, 1);
+    expect(
+        container
+            .read(focusShieldProvider)
+            .requireValue
+            .focusNavigationRequests,
+        1);
   });
 }

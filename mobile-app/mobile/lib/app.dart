@@ -32,7 +32,8 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
   int _lastTransition = 0;
   bool _hadAuthenticatedUser = false;
   bool _initialLinkAllowed = true;
-  final _navigatorKey = GlobalKey<NavigatorState>();
+  GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  int? _navigatorKeyTransition;
   String? _handledFocusNavigation;
 
   @override
@@ -42,6 +43,14 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
     // authProvider. Discard the entire navigation stack as soon as a session
     // transition begins, rather than allowing Back to reveal an old screen.
     final transition = ref.watch(authTransitionSignalProvider);
+    // The navigator key must rotate with the auth transition: a persistent
+    // GlobalKey would preserve the old NavigatorState (and every
+    // account-owned route on it) across the MaterialApp recreation below,
+    // defeating the ValueKey(transition) stack discard on sign-out.
+    if (_navigatorKeyTransition != transition) {
+      _navigatorKeyTransition = transition;
+      _navigatorKey = GlobalKey<NavigatorState>();
+    }
     final settings = ref.watch(settingsProvider);
     if (authState.asData?.value != null) {
       ref.watch(homeWidgetSyncProvider);
@@ -50,14 +59,15 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
       // for returning from the native block overlay. Consume each request
       // once per authenticated transition so an already-open app actually
       // moves to Focus instead of dropping the event.
-      final requests = ref.watch(focusShieldProvider.select(
-          (value) => value.asData?.value.focusNavigationRequests ?? 0));
+      final requests = ref.watch(focusShieldProvider
+          .select((value) => value.asData?.value.focusNavigationRequests ?? 0));
       if (requests > 0) {
         final key = '$transition:$requests';
         if (_handledFocusNavigation != key) {
           _handledFocusNavigation = key;
+          final navigatorKey = _navigatorKey;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            _navigatorKey.currentState?.pushNamed('/focus');
+            navigatorKey.currentState?.pushNamed('/focus');
           });
         }
       }

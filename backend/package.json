@@ -37,7 +37,7 @@
     "dotenv": "^16.4.7",
     "express": "^5.0.1",
     "helmet": "^8.0.0",
-    "ioredis": "^5.4.2",
+    "ioredis": "^6.1.1",
     "jose": "^5.9.6",
     "kysely": "^0.28.17",
     "node-pg-migrate": "^9.0.0",

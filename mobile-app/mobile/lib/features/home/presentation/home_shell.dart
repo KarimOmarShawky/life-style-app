@@ -1,6 +1,7 @@
 import 'package:lifestyle_mobile/features/focus_shield/focus_shield_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 import 'package:lifestyle_mobile/data/notification_preferences.dart';
 import 'package:lifestyle_mobile/data/product_events.dart';
 import 'package:lifestyle_mobile/features/ai/presentation/ai_assistant_screen.dart';
@@ -103,7 +104,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
         children: [
           for (var i = 0; i < screens.length; i++)
             if (_visitedTabs.contains(i))
-              RepaintBoundary(child: screens[i])
+              // Sensitive tabs (AI, Notes) stay alive in the stack after
+              // the user leaves them; the scope makes their FLAG_SECURE
+              // hold follow the selected tab instead of leaking onto
+              // Tasks/Habits/Focus/More.
+              SensitiveVisibilityScope(
+                visible: i == _currentIndex,
+                child: RepaintBoundary(child: screens[i]),
+              )
             else
               const SizedBox.shrink(),
         ],
@@ -113,6 +121,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         onDestinationSelected: (index) {
           setState(() {
             _currentIndex = index;
+            _visitedTabs.add(index);
           });
         },
       ),

@@ -54,6 +54,87 @@ void main() {
     expect(SensitiveWindow.holders, 0);
   });
 
+  testWidgets(
+      'hidden sensitive tab releases FLAG_SECURE, shown tab re-acquires',
+      (tester) async {
+    // Mirrors HomeShell: sensitive tabs stay alive in an IndexedStack
+    // after the user leaves them, wrapped in a visibility scope that is
+    // true only for the selected tab.
+    Widget shell(int index) => MaterialApp(
+          home: IndexedStack(
+            index: index,
+            children: [
+              SensitiveVisibilityScope(
+                visible: index == 0,
+                child: const _Surface(key: Key('ai')),
+              ),
+              const SizedBox(width: 10, height: 10),
+              SensitiveVisibilityScope(
+                visible: index == 2,
+                child: const _Surface(key: Key('notes')),
+              ),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(shell(0));
+    expect(SensitiveWindow.holders, 1);
+
+    // Leave AI for a plain tab: the AI surface is still alive in the
+    // stack, but FLAG_SECURE must be released.
+    await tester.pumpWidget(shell(1));
+    expect(SensitiveWindow.holders, 0);
+
+    // Open Notes, then go back to AI: exactly one holder each time.
+    await tester.pumpWidget(shell(2));
+    expect(SensitiveWindow.holders, 1);
+    await tester.pumpWidget(shell(0));
+    expect(SensitiveWindow.holders, 1);
+
+    expect(
+        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments), [
+      {'secure': true},
+      {'secure': false},
+      {'secure': true},
+    ]);
+  });
+
+  testWidgets('sensitive dialog over a hidden tab keeps the refcount balanced',
+      (tester) async {
+    Widget shell({required bool tabVisible, required bool dialogOpen}) =>
+        MaterialApp(
+          home: Column(
+            children: [
+              SensitiveVisibilityScope(
+                visible: tabVisible,
+                child: const _Surface(key: Key('tab')),
+              ),
+              if (dialogOpen) const _Surface(key: Key('dialog')),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(shell(tabVisible: true, dialogOpen: true));
+    expect(SensitiveWindow.holders, 2);
+
+    // Tab hidden under the dialog: only the dialog's hold remains, so
+    // FLAG_SECURE stays on and no setSecure(false) is sent.
+    await tester.pumpWidget(shell(tabVisible: false, dialogOpen: true));
+    expect(SensitiveWindow.holders, 1);
+    expect(
+        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments), [
+      {'secure': true}
+    ]);
+
+    await tester.pumpWidget(shell(tabVisible: false, dialogOpen: false));
+    expect(SensitiveWindow.holders, 0);
+    expect(
+        calls.where((c) => c.method == 'setSecure').map((c) => c.arguments), [
+      {'secure': true},
+      {'secure': false},
+    ]);
+  });
+
   test('clipboard fallback never reads the clipboard (R3-L8)', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SensitiveWindow.channel, (call) async {

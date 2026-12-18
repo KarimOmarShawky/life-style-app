@@ -77,18 +77,64 @@ class SensitiveWindow {
   }
 }
 
+/// Tells sensitive surfaces below whether they are actually on screen.
+///
+/// Tab shells keep visited tabs alive in an [IndexedStack], so a hidden
+/// tab's [State] is never disposed. Without this scope, visiting a
+/// sensitive tab (AI, Notes) held FLAG_SECURE for every other tab until
+/// the shell itself closed. The shell wraps each tab in this scope with
+/// [visible] set only for the selected tab; surfaces outside any scope
+/// (pushed routes, dialogs) default to visible, as before.
+class SensitiveVisibilityScope extends InheritedWidget {
+  const SensitiveVisibilityScope({
+    super.key,
+    required this.visible,
+    required super.child,
+  });
+
+  final bool visible;
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<SensitiveVisibilityScope>()
+          ?.visible ??
+      true;
+
+  @override
+  bool updateShouldNotify(SensitiveVisibilityScope oldWidget) =>
+      visible != oldWidget.visible;
+}
+
 /// Mix into a [State] whose surface must not be screenshotted/recorded or
 /// left in recents thumbnails.
+///
+/// The hold follows actual visibility, not just initState/dispose: a
+/// surface kept alive but hidden by its tab shell releases FLAG_SECURE
+/// and re-acquires it when shown again. Each surface holds at most one
+/// count, so stacked surfaces (a sensitive dialog over a sensitive
+/// screen, or a dialog over a hidden tab) keep the refcount balanced.
 mixin SensitiveWindowMixin<T extends StatefulWidget> on State<T> {
+  bool _held = false;
+
+  void _syncHold(bool visible) {
+    if (visible && !_held) {
+      _held = true;
+      SensitiveWindow.acquire();
+    } else if (!visible && _held) {
+      _held = false;
+      SensitiveWindow.release();
+    }
+  }
+
   @override
-  void initState() {
-    super.initState();
-    SensitiveWindow.acquire();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncHold(SensitiveVisibilityScope.of(context));
   }
 
   @override
   void dispose() {
-    SensitiveWindow.release();
+    _syncHold(false);
     super.dispose();
   }
 }

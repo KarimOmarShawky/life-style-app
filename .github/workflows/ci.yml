@@ -2,7 +2,7 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [main, arena/59b3c606-life-style-app]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -22,10 +22,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   backend-gate:
     name: Backend Quality, Security & API Contract Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       # E1: evidence rows cite the PR head commit, not the synthetic merge ref.
       EVIDENCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -73,7 +78,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Secret scan (worktree, isolated secretlint)
         run: |
@@ -95,7 +102,7 @@ jobs:
         # .trivyignore; this step must never be blanket-disabled.
 
       - name: Setup Node.js runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -237,6 +244,7 @@ jobs:
   mobile-gate:
     name: Flutter and Android debug validation (not a release)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # Public pilot ingress returned HTTP403; no implicit connected endpoint or fallback to production.
     env:
       VALIDATION_API_BASE_URL: ${{ inputs.validation_api_base_url || 'https://validation.invalid/api/v1' }}
@@ -247,23 +255,25 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup signature-verification runtime
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
       - name: Cache Android build dependencies
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
-          cache-read-only: false
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       # The pilot roundtrip creates synthetic accounts/tasks, so it may run
       # ONLY against the exact isolated pilot endpoint hard-coded in
@@ -280,7 +290,7 @@ jobs:
 
       - name: Setup Flutter stable channel
         id: flutter_sdk
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           # Pinned (owner decision 2026-11-11): Flutter 3.50.0 deprecates
           # package:flutter/material.dart in favour of package:material_ui, which
@@ -291,7 +301,7 @@ jobs:
           cache: true
 
       - name: Resolve Flutter dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Evidence header (E1, commit and toolchain)
         run: |
@@ -342,7 +352,7 @@ jobs:
 
       - name: Upload formatting fix when needed
         if: failure() && steps.dart_format.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dart-format-fix
           path: ${{ runner.temp }}/dart-format.patch
@@ -416,7 +426,7 @@ jobs:
         run: node ../../scripts/verify-android-apk.mjs debug build/app/outputs/flutter-apk/app-debug.apk
 
       - name: Upload debug validation APK (not a release or connected backend test)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lifestyle-android-debug-validation-NOT-RELEASE
           path: mobile-app/mobile/build/app/outputs/flutter-apk/app-debug.apk
@@ -432,19 +442,21 @@ jobs:
     environment: android-release
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           # Never export Gradle state from a job handling private signing material.
           cache-disabled: true
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           # Pinned (owner decision 2026-11-11): Flutter 3.50.0 deprecates
           # package:flutter/material.dart in favour of package:material_ui, which
@@ -452,7 +464,7 @@ jobs:
           # needs that migration (a new dependency, owner approval).
           flutter-version: 3.47.9
           channel: stable
-          cache: true
+          cache: false # signing job: never restore caches (E-M4)
 
       - name: Validate explicitly configured HTTPS API and expected public signer
         env:
@@ -499,7 +511,7 @@ jobs:
           API_BASE_URL: ${{ vars.ANDROID_RELEASE_API_BASE_URL }}
           PRIVACY_POLICY_URL: ${{ vars.ANDROID_PRIVACY_POLICY_URL }}
         run: |
-          flutter pub get
+          flutter pub get --enforce-lockfile
           flutter build apk --release --obfuscate --split-debug-info="$RUNNER_TEMP/lifestyle-symbols" --dart-define="API_BASE_URL=$API_BASE_URL" --dart-define="PRIVACY_POLICY_URL=$PRIVACY_POLICY_URL"
           # Google Play accepts only App Bundles for new apps; same signing config, API URL and privacy-policy link as the APK.
           flutter build appbundle --release --obfuscate --split-debug-info="$RUNNER_TEMP/lifestyle-bundle-symbols" --dart-define="API_BASE_URL=$API_BASE_URL" --dart-define="PRIVACY_POLICY_URL=$PRIVACY_POLICY_URL"
@@ -515,7 +527,7 @@ jobs:
         run: node scripts/verify-android-aab.mjs mobile-app/mobile/build/app/outputs/bundle/release/app-release.aab
 
       - name: Preserve matching obfuscation symbols separately (never packaged into APK)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lifestyle-android-release-symbols
           path: ${{ runner.temp }}/lifestyle-symbols
@@ -523,7 +535,7 @@ jobs:
           retention-days: 7
 
       - name: Upload signature-verified release APK (not deployment/device certification)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lifestyle-android-signed-release
           path: mobile-app/mobile/build/app/outputs/flutter-apk/app-release.apk
@@ -531,7 +543,7 @@ jobs:
           retention-days: 7
 
       - name: Preserve the App Bundle's obfuscation symbols separately (for Play crash reports)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lifestyle-android-bundle-symbols
           path: ${{ runner.temp }}/lifestyle-bundle-symbols
@@ -539,7 +551,7 @@ jobs:
           retention-days: 7
 
       - name: Upload signature-verified App Bundle for a manual Play Console upload (not deployment)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lifestyle-android-signed-bundle
           path: mobile-app/mobile/build/app/outputs/bundle/release/app-release.aab
@@ -561,12 +573,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
       - name: Real SDK transient fixture probe, no published artifact

@@ -458,6 +458,11 @@ void main() {
       });
       SharedPreferences.setMockInitialValues({});
       final store = SecureTokenStore();
+      // Drain the shared static queue so a leftover operation from an
+      // earlier test cannot land in this handler and inflate the count.
+      await store.read();
+      writes.clear();
+      memory.clear();
       final first = _pair('access', 'refresh');
       await store.write(first);
       await store.replaceIfMatches(

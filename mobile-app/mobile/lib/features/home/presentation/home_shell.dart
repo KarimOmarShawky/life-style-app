@@ -27,12 +27,14 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell>
     with WidgetsBindingObserver {
   late int _currentIndex;
+  late final Set<int> _visitedTabs;
   bool _syncingSubscriptionReminders = false;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _visitedTabs = {_currentIndex};
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.recordProductEvent(ProductEvent.appOpened);
@@ -79,17 +81,33 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(focusShieldProvider);
-    final screens = [
-      const TasksScreen(),
-      const HabitsScreen(),
-      const AiAssistantScreen(),
-      const NotesScreen(),
-      const FocusHomeScreen(),
-      const MoreScreen(),
+    // Do not watch the whole Focus Shield state here: every intercept,
+    // inbox message or XP save used to rebuild the shell and all six tabs.
+    // The app root already keeps the shield provider alive for navigation
+    // events, and each screen watches only the slice it renders.
+    //
+    // Tabs are also built lazily on first visit. IndexedStack preserves
+    // visited tab state, but building Tasks/Habits/AI/Notes/Focus/More all
+    // at launch made first scrolls pay for screens the user had not opened.
+    const screens = [
+      TasksScreen(),
+      HabitsScreen(),
+      AiAssistantScreen(),
+      NotesScreen(),
+      FocusHomeScreen(),
+      MoreScreen(),
     ];
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: screens),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          for (var i = 0; i < screens.length; i++)
+            if (_visitedTabs.contains(i))
+              RepaintBoundary(child: screens[i])
+            else
+              const SizedBox.shrink(),
+        ],
+      ),
       bottomNavigationBar: HomeNavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (index) {

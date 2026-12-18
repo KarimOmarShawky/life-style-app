@@ -290,28 +290,49 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final controller = ref.watch(detoxProvider);
-    final shieldData = ref.watch(focusShieldProvider).asData?.value;
-    if (shieldData != null && !_selectionSynced) {
+    // Narrow watches: the panel is long, and rebuilding it for every
+    // Focus Shield inbox/intercept/XP change made Focus-tab scrolling
+    // visibly drop frames. Only selection, active state, busy state,
+    // session identity and the countdown can change what is rendered.
+    final controller = ref.read(detoxProvider);
+    final busy = ref.watch(detoxProvider.select((value) => value.busy));
+    final operationError =
+        ref.watch(detoxProvider.select((value) => value.operationError));
+    final session = ref.watch(detoxProvider.select((value) => value.session));
+    final sessionView = ref.watch(detoxProvider.select((value) {
+      final session = value.session;
+      return (
+        state: session?.state,
+        mode: session?.mode,
+        phase: session?.phase,
+        packages: session?.packages.length ?? 0,
+        running: session?.running ?? false,
+        error: session?.error,
+        errorCode: session?.errorCode,
+        focusMinutes: session?.focusMinutes ?? 45,
+        breakMinutes: session?.breakMinutes ?? 15,
+      );
+    }));
+    final shieldActive = ref.watch(focusShieldProvider
+        .select((value) => value.asData?.value.shield.active ?? false));
+    final blockedPackages = ref.watch(focusShieldProvider.select(
+        (value) => value.asData?.value.blockedPackages ?? const <String>{}));
+    if (!_selectionSynced) {
       _selectionSynced = true;
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _syncSelectionFromShield(shieldData.blockedPackages),
+        (_) => _syncSelectionFromShield(blockedPackages),
       );
     }
-    final session = controller.session;
     final configured = session != null &&
         ![
           DetoxState.IDLE,
           DetoxState.STOPPED,
           DetoxState.COMPLETED,
         ].contains(session.state);
-    final editable = !configured &&
-        !controller.busy &&
-        !(shieldData?.shield.active ?? false);
-    final remaining = session?.remainingSeconds ?? 0;
-    final total = session?.phase == 'break'
-        ? (session?.breakMinutes ?? 15) * 60
-        : (session?.focusMinutes ?? 45) * 60;
+    final editable = !configured && !busy && !shieldActive;
+    final total = sessionView.phase == 'break'
+        ? sessionView.breakMinutes * 60
+        : sessionView.focusMinutes * 60;
     final selectedEntries = _selected.entries.toList()
       ..sort(
         (a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()),
@@ -553,13 +574,13 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
           Text(
             l10n
                 .tr('detoxSessionLabel')
-                .replaceAll('{state}', l10n.tr(_detoxStateKey(session.state))),
+                .replaceAll('{state}', l10n.tr(_detoxStateKey(sessionView.state!))),
             style: Theme.of(context).textTheme.titleLarge,
           ),
           Text(
             l10n.tr('detoxCurrentMode').replaceAll(
                   '{mode}',
-                  session.mode == DetoxMode.strictFocus
+                  sessionView.mode == DetoxMode.strictFocus
                       ? l10n.tr('detoxModeStrictShort')
                       : l10n.tr('detoxModeSelectedShort'),
                 ),
@@ -569,78 +590,103 @@ class _DigitalDetoxPanelState extends ConsumerState<DigitalDetoxPanel>
                 .tr('detoxPhase')
                 .replaceAll(
                   '{phase}',
-                  session.phase == 'break'
+                  sessionView.phase == 'break'
                       ? l10n.tr('detoxPhaseBreak')
                       : l10n.tr('detoxPhaseFocus'),
                 )
-                .replaceAll('{n}', '${session.packages.length}'),
+                .replaceAll('{n}', '${sessionView.packages}'),
           ),
-          Text(
-            '${remaining ~/ 60}:${(remaining % 60).toString().padLeft(2, '0')}',
-            style: Theme.of(context).textTheme.displayMedium,
-          ),
-          LinearProgressIndicator(
-            value: session.running || session.state == DetoxState.PAUSED
-                ? (1 - remaining / total).clamp(0.0, 1.0)
-                : 0,
+          _DetoxCountdown(
+            totalSeconds: total,
+            active: sessionView.running ||
+                sessionView.state == DetoxState.PAUSED,
           ),
           Text(_detoxRestrictionSummary(l10n, session)),
-          if (session.state == DetoxState.FOCUS_PARTIAL ||
-              session.state == DetoxState.FOCUS_UNENFORCED)
+          if (sessionView.state == DetoxState.FOCUS_PARTIAL ||
+              sessionView.state == DetoxState.FOCUS_UNENFORCED)
             Text(l10n.tr('detoxWarningPartial')),
-          if (session.error != null)
+          if (sessionView.error != null)
             Text(
-              session.errorCode != null
-                  ? l10n.tr(session.errorCode!)
-                  : session.error!,
+              sessionView.errorCode != null
+                  ? l10n.tr(sessionView.errorCode!)
+                  : sessionView.error!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           Wrap(
             spacing: 8,
             children: [
-              if (session.running)
+              if (sessionView.running)
                 OutlinedButton(
-                  onPressed: controller.busy
+                  onPressed: busy
                       ? null
                       : () => controller.run(session.pause),
                   child: Text(l10n.tr('detoxPause')),
                 ),
-              if (session.state == DetoxState.PAUSED)
+              if (sessionView.state == DetoxState.PAUSED)
                 FilledButton(
-                  onPressed: controller.busy
+                  onPressed: busy
                       ? null
                       : () => controller.run(session.resume),
                   child: Text(l10n.tr('detoxResume')),
                 ),
               if (configured)
                 OutlinedButton(
-                  onPressed: controller.busy
+                  onPressed: busy
                       ? null
                       : () => controller.run(session.stop),
                   child: Text(l10n.tr('detoxStop')),
                 ),
-              if (session.state == DetoxState.COMPLETED)
+              if (sessionView.state == DetoxState.COMPLETED)
                 FilledButton(
-                  onPressed: controller.busy
+                  onPressed: busy
                       ? null
                       : () => controller.run(session.continueCycle),
                   child: Text(l10n.tr('detoxContinueCycle')),
                 ),
             ],
           ),
-          if (session.state == DetoxState.BREAK_ACTIVE)
+          if (sessionView.state == DetoxState.BREAK_ACTIVE)
             Text(l10n.tr('detoxBreakNote')),
-          if (session.state == DetoxState.COMPLETED)
+          if (sessionView.state == DetoxState.COMPLETED)
             Text(l10n.tr('detoxCompletedNote')),
-          if (session.state == DetoxState.STOPPED)
+          if (sessionView.state == DetoxState.STOPPED)
             Text(l10n.tr('detoxStoppedNote')),
         ],
-        if (controller.busy) const LinearProgressIndicator(),
-        if (controller.operationError != null)
+        if (busy) const LinearProgressIndicator(),
+        if (operationError != null)
           Text(
-            l10n.tr(controller.operationError!),
+            l10n.tr(operationError!),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
+      ],
+    );
+  }
+}
+
+class _DetoxCountdown extends ConsumerWidget {
+  const _DetoxCountdown({required this.totalSeconds, required this.active});
+
+  final int totalSeconds;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Isolated per-second rebuild: only this text/progress pair updates
+    // while a session runs, not the whole Focus tab panel.
+    final remaining = ref.watch(detoxProvider
+        .select((value) => value.session?.remainingSeconds ?? 0));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${remaining ~/ 60}:${(remaining % 60).toString().padLeft(2, '0')}',
+          style: Theme.of(context).textTheme.displayMedium,
+        ),
+        LinearProgressIndicator(
+          value: active && totalSeconds > 0
+              ? (1 - remaining / totalSeconds).clamp(0.0, 1.0)
+              : 0,
+        ),
       ],
     );
   }

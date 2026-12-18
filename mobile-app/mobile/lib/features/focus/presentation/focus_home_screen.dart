@@ -21,39 +21,60 @@ class FocusHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final shieldData = ref.watch(focusShieldProvider).asData?.value;
-    final detox = ref.watch(detoxProvider);
-    final detoxSession = detox.session;
-    final lastSession = shieldData == null || shieldData.history.isEmpty
-        ? null
-        : (shieldData.history.toList()
-              ..sort((a, b) => b.endedAt.compareTo(a.endedAt)))
-            .first;
+    // Watch only the values this screen renders. Watching all FocusData
+    // rebuilt the long Detox panel on every inbox/intercept/XP change.
+    final shieldBanner = ref.watch(focusShieldProvider.select((value) {
+      final shield = value.asData?.value.shield;
+      return (
+        active: shield?.active ?? false,
+        title: shield?.taskTitle ?? '',
+        endTimestampMs: shield?.endTimestampMs ?? 0,
+      );
+    }));
+    final lastSession = ref.watch(focusShieldProvider.select((value) {
+      final history = value.asData?.value.history ?? const [];
+      if (history.isEmpty) return null;
+      var latest = history.first;
+      for (final session in history.skip(1)) {
+        if (session.endedAt.isAfter(latest.endedAt)) latest = session;
+      }
+      return (
+        minutes: (latest.durationSeconds / 60).round(),
+        attempts: latest.attempts,
+      );
+    }));
+    final detoxBanner = ref.watch(detoxProvider.select((controller) {
+      final session = controller.session;
+      return (
+        running: session?.running ?? false,
+        remainingSeconds: session?.remainingSeconds ?? 0,
+      );
+    }));
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.tr('focus'))),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          if (shieldData?.shield.active ?? false)
+    final sections = <Widget>[
+          if (shieldBanner.active)
             _ActiveBanner(
-              title: shieldData!.shield.taskTitle.isEmpty
+              title: shieldBanner.title.isEmpty
                   ? l10n.tr('focusHubActiveSession')
-                  : shieldData.shield.taskTitle,
-              remainingSeconds: ((shieldData.shield.endTimestampMs -
+                  : shieldBanner.title,
+              remainingSeconds: ((shieldBanner.endTimestampMs -
                           DateTime.now().millisecondsSinceEpoch) ~/
                       1000)
                   .clamp(0, 86400),
               onEnd: () =>
                   ref.read(focusShieldProvider.notifier).endShieldNow(),
             ),
-          if (detoxSession?.running ?? false)
+          if (detoxBanner.running)
             _ActiveBanner(
               title: l10n.tr('detoxTitle'),
-              remainingSeconds: detoxSession!.remainingSeconds,
-              onEnd: () => detox.run(detoxSession.stop),
+              remainingSeconds: detoxBanner.remainingSeconds,
+              onEnd: () {
+                final detox = ref.read(detoxProvider);
+                final session = detox.session;
+                if (session != null) detox.run(session.stop);
+              },
             ),
-          const DigitalDetoxPanel(),
+          const RepaintBoundary(child: DigitalDetoxPanel()),
           const SizedBox(height: 24),
           _FocusNavCard(
             icon: Icons.timer_outlined,
@@ -90,10 +111,7 @@ class FocusHomeScreen extends ConsumerWidget {
                     Text(
                       l10n
                           .tr('focusHubSessionSummary')
-                          .replaceAll(
-                            '{minutes}',
-                            '${(lastSession.durationSeconds / 60).round()}',
-                          )
+                          .replaceAll('{minutes}', '${lastSession.minutes}')
                           .replaceAll('{attempts}', '${lastSession.attempts}'),
                     ),
                   ],
@@ -101,7 +119,14 @@ class FocusHomeScreen extends ConsumerWidget {
               ),
             ),
           ],
-        ],
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.tr('focus'))),
+      body: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: sections.length,
+        itemBuilder: (context, index) => sections[index],
       ),
     );
   }

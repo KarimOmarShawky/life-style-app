@@ -46,6 +46,11 @@ class _NoTokenStore implements TokenStore {
   Future<void> write(SessionTokens tokens) async {}
 }
 
+class _FakeTasksNotifier extends TasksNotifier {
+  @override
+  Future<List<Task>> build() async => _tasks();
+}
+
 const _longTitle = 'مراجعة تقرير المشروع الأسبوعي مع الفريق';
 
 String _dateKey(DateTime day) {
@@ -115,7 +120,7 @@ Future<void> _pump(
     overrides: [
       authProvider.overrideWith(() => _SignedInAuth(user)),
       focusShieldPlatformProvider.overrideWithValue(FakeFocusShieldPlatform()),
-      tasksProvider.overrideWith((ref) async => _tasks()),
+      tasksProvider.overrideWith(_FakeTasksNotifier.new),
       apiClientProvider.overrideWithValue(
         ApiClient(
           baseUri: Uri.parse('https://api.example.test/api/v1/'),

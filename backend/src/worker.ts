@@ -19,7 +19,7 @@ import { SystemClock } from './core/time/clock.js';
 import { closePgPool, getPgPool } from './infrastructure/database/postgres/pool.js';
 import { assertFinancialRetirement } from './infrastructure/database/postgres/financial-retirement-guard.js';
 import { getKyselyDb, type DatabaseSchema } from './infrastructure/database/postgres/kysely.js';
-import { closeRedisClient, getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
+import { closeRedisClient, getOtpRedisClient } from './infrastructure/redis/redis-client.js';
 import { createEmailSender } from './infrastructure/external/email-sender.js';
 import { ResetRequestDispatcher } from './core/security/reset-request-dispatcher.js';
 import { PgPasswordResetRequestStore } from './features/auth/password-reset-request.repository.pg.js';
@@ -120,9 +120,9 @@ const bullConnection = new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null }
 const resetRequestStore = new PgPasswordResetRequestStore(db);
 const resetProcessor = new PasswordResetProcessor(
   new PgAuthRepository(getPgPool()),
-  // Fail-fast client (R3-H1): a hung Redis must fail the delivery attempt
-  // fast so the durable dispatcher retries, not stall a worker slot.
-  new RedisOtpStore(getFailFastRedisClient()),
+  // Bounded OTP client (R3-H1): allows serverless wake-up/RTT while still
+  // failing fast on a hung Redis so the durable dispatcher retries.
+  new RedisOtpStore(getOtpRedisClient()),
   emailSender,
   new PgAuditLogger(getPgPool()),
   {

@@ -15,7 +15,7 @@ import {
   PgTransactionRunner,
   type TransactionRunner
 } from './infrastructure/database/postgres/transaction-runner.js';
-import { getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
+import { getFailFastRedisClient, getOtpRedisClient } from './infrastructure/redis/redis-client.js';
 import {
   RedisRateLimiter,
   MemoryRateLimiter,
@@ -250,7 +250,7 @@ export function buildContainer(overrides?: ContainerOverrides): AppContainer {
   const tokenService = overrides?.tokenService ?? new JoseTokenService();
   const sessionValidator = overrides?.sessionValidator ?? new PgSessionValidator(pgPool);
   const otpStore =
-    overrides?.otpStore ?? new RedisOtpStore(overrides?.redis ?? getFailFastRedisClient());
+    overrides?.otpStore ?? new RedisOtpStore(overrides?.redis ?? getOtpRedisClient());
   // Reset codes are persisted in the durable password-reset request store (F-06)
   // before delivery is attempted, so a crash or restart never loses accepted work.
   // Request admission uses AuthService's bounded, volatile in-process dispatcher;

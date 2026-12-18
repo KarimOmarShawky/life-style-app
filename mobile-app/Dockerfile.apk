@@ -6,7 +6,7 @@
 # Versions are pinned to match CI (.github/workflows/ci.yml): Flutter
 # 3.47.9, JDK 17. Debug build only; never a signed release.
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG FLUTTER_VERSION=3.47.9
 ARG ANDROID_CMDLINE_TOOLS=11076708

@@ -99,8 +99,7 @@ void main() {
     ]);
   });
 
-  testWidgets(
-      'sensitive dialog over a hidden tab keeps the refcount balanced',
+  testWidgets('sensitive dialog over a hidden tab keeps the refcount balanced',
       (tester) async {
     Widget shell({required bool tabVisible, required bool dialogOpen}) =>
         MaterialApp(

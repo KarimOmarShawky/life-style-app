@@ -97,6 +97,7 @@ const baseEnvSchema = z.object({
     .min(32, { message: 'OTP_HMAC_SECRET must be at least 32 characters long' }),
 
   // Email Infrastructure (Development default: Mailpit SMTP port 1025)
+  EMAIL_PROVIDER: z.enum(['smtp', 'gmail']).default('smtp'),
   EMAIL_HOST: z.string().trim().min(1).default('localhost'),
   EMAIL_PORT: z.coerce.number().int().positive().default(1025),
   // Implicit TLS (SMTPS) selection: 'auto' = on iff EMAIL_PORT is 465
@@ -113,6 +114,22 @@ const baseEnvSchema = z.object({
   // emptiness (after trim) is checked in the refinements below.
   EMAIL_PASSWORD: z.string().optional().default(''),
   EMAIL_FROM: z.string().email().default('no-reply@lifestyle.app'),
+  // Gmail REST API OAuth2 credentials (required only when EMAIL_PROVIDER=gmail).
+  GMAIL_CLIENT_ID: z
+    .string()
+    .optional()
+    .default('')
+    .transform((val) => val.trim()),
+  GMAIL_CLIENT_SECRET: z
+    .string()
+    .optional()
+    .default('')
+    .transform((val) => val.trim()),
+  GMAIL_REFRESH_TOKEN: z
+    .string()
+    .optional()
+    .default('')
+    .transform((val) => val.trim()),
 
   // Push Notifications (FCM credentials JSON, optional in Phase P1)
   FCM_CREDENTIALS: z.string().optional(),
@@ -194,11 +211,12 @@ export function isLocalMailHost(host: string): boolean {
  */
 export function emailVerificationSmtpProblem(env: {
   REQUIRE_EMAIL_VERIFICATION: boolean;
+  EMAIL_PROVIDER?: 'smtp' | 'gmail';
   EMAIL_HOST: string;
   EMAIL_USER: string;
   EMAIL_PASSWORD: string;
 }): string | null {
-  if (!env.REQUIRE_EMAIL_VERIFICATION) return null;
+  if (!env.REQUIRE_EMAIL_VERIFICATION || env.EMAIL_PROVIDER === 'gmail') return null;
   if (isLocalMailHost(env.EMAIL_HOST)) {
     return `EMAIL_HOST "${env.EMAIL_HOST}" is a local capture sink (localhost/Mailpit); verification mail would never reach users`;
   }
@@ -209,6 +227,18 @@ export function emailVerificationSmtpProblem(env: {
 }
 
 const envSchema = baseEnvSchema.superRefine((env, context) => {
+  if (
+    env.EMAIL_PROVIDER === 'gmail' &&
+    (!env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET || !env.GMAIL_REFRESH_TOKEN)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EMAIL_PROVIDER'],
+      message:
+        'GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN are required when EMAIL_PROVIDER=gmail'
+    });
+  }
+
   // Both-or-neither SMTP credentials, in every environment: exactly one
   // set is always a misconfiguration (the sender would try AUTH with an
   // empty half, or silently send unauthenticated).
@@ -368,7 +398,11 @@ const envSchema = baseEnvSchema.superRefine((env, context) => {
     });
   }
   const emailLocal = ['localhost', '127.0.0.1', '::1'].includes(env.EMAIL_HOST);
-  if (!emailLocal && (!env.EMAIL_USER || !env.EMAIL_PASSWORD.trim())) {
+  if (
+    env.EMAIL_PROVIDER === 'smtp' &&
+    !emailLocal &&
+    (!env.EMAIL_USER || !env.EMAIL_PASSWORD.trim())
+  ) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['EMAIL_USER'],

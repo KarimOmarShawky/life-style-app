@@ -20,7 +20,7 @@ import { closePgPool, getPgPool } from './infrastructure/database/postgres/pool.
 import { assertFinancialRetirement } from './infrastructure/database/postgres/financial-retirement-guard.js';
 import { getKyselyDb, type DatabaseSchema } from './infrastructure/database/postgres/kysely.js';
 import { closeRedisClient, getFailFastRedisClient } from './infrastructure/redis/redis-client.js';
-import { SmtpEmailSender } from './infrastructure/external/email-sender.js';
+import { createEmailSender } from './infrastructure/external/email-sender.js';
 import { ResetRequestDispatcher } from './core/security/reset-request-dispatcher.js';
 import { PgPasswordResetRequestStore } from './features/auth/password-reset-request.repository.pg.js';
 import { PasswordResetProcessor } from './features/auth/password-reset.processor.js';
@@ -62,7 +62,7 @@ logger.info(`Starting LifeStyle Worker process [NODE_ENV=${env.NODE_ENV}]...`);
 
 const clock = new SystemClock();
 const db = getKyselyDb();
-const emailSender = new SmtpEmailSender();
+const emailSender = createEmailSender();
 const reminderStore = new PgReminderDispatchStore(db);
 const userEmails = new PgUserEmailLookup(db);
 const recurringStore = new PgRecurringGenerationStore(db);

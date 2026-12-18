@@ -29,7 +29,7 @@ import { BcryptPasswordHasher, type PasswordHasher } from './core/security/passw
 import { JoseTokenService, type TokenService } from './core/security/token-service.js';
 import { PgSessionValidator, type SessionValidator } from './core/security/session-validator.js';
 import { RedisOtpStore, type OtpStore } from './core/security/otp-service.js';
-import { SmtpEmailSender, type EmailSender } from './infrastructure/external/email-sender.js';
+import { createEmailSender, type EmailSender } from './infrastructure/external/email-sender.js';
 import {
   PgAuditLogger,
   type AuditLogger
@@ -255,7 +255,7 @@ export function buildContainer(overrides?: ContainerOverrides): AppContainer {
   // before delivery is attempted, so a crash or restart never loses accepted work.
   // Request admission uses AuthService's bounded, volatile in-process dispatcher;
   // the durable dispatcher (reset-request-dispatcher) drains what the API left behind.
-  const emailSender = overrides?.emailSender ?? new SmtpEmailSender();
+  const emailSender = overrides?.emailSender ?? createEmailSender();
   const auditLogger = overrides?.auditLogger ?? new PgAuditLogger(pgPool);
 
   const authenticate =

@@ -1,16 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { LOCALES, parseCatalog } from './check-l10n.mjs';
 
 const read = (path) => readFileSync(path, 'utf8');
 const mobile = 'mobile-app/mobile/';
 
-function pngSize(path) {
-  const bytes = readFileSync(path);
-  assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', path);
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
 
 test('Dayshield is the display name in every shipped locale and the Android launch labels', () => {
   for (const locale of LOCALES) {
@@ -50,13 +45,19 @@ test('the supplied Dayshield artwork is vector in auth and the adaptive launcher
   assert.match(read(`${mobile}lib/core/branding/dayshield_logo.dart`), /class DayshieldLogo extends StatelessWidget/);
   assert.match(read(`${mobile}android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`), /@drawable\/ic_launcher_foreground/);
   assert.match(read(`${mobile}android/app/src/main/res/drawable/ic_launcher_foreground.xml`), /<vector[\s\S]*android:pathData=/);
-  for (const [density, size] of Object.entries({ mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 })) {
-    assert.deepEqual(
-      pngSize(`${mobile}android/app/src/main/res/mipmap-${density}/ic_launcher.png`),
-      { width: size, height: size },
-      density
+  const legacy = read(`${mobile}android/app/src/main/res/mipmap-anydpi/ic_launcher.xml`);
+  assert.match(legacy, /<layer-list[\s\S]*@drawable\/ic_launcher_foreground/);
+  for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+    assert.ok(
+      !existsSync(`${mobile}android/app/src/main/res/mipmap-${density}/ic_launcher.png`),
+      `${density} legacy PNG must be gone`
     );
   }
+  assert.match(
+    read(`${mobile}android/app/src/main/res/drawable/ic_notification.xml`),
+    /<vector[\s\S]*android:pathData=/
+  );
+  assert.ok(read(`${mobile}lib/data/notification_service.dart`).includes("'@drawable/ic_notification'"));
   assert.match(read(`${mobile}android/app/src/main/AndroidManifest.xml`), /android:icon="@mipmap\/ic_launcher"/);
 });
 

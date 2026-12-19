@@ -162,7 +162,7 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
     // Checking retained provider state here (not only ref.listen changes)
     // also covers an intercept that arrived before this screen was built
     // or while the app was backgrounded. Deliberately NO end-session
-    // option: cancelling is only possible inside Livora itself.
+    // option: cancelling is only possible inside Dayshield itself.
     if (!data.shield.active ||
         data.lastInterceptPackage == null ||
         data.shield.blockedAttemptsCount == _blockDialogAttempts) {

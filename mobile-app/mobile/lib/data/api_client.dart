@@ -810,7 +810,7 @@ class ApiClient {
         statusCode: 0,
         code: 'NETWORK_ERROR',
         message:
-            'Could not connect to Livora. Check your connection and try again.',
+            'Could not connect to Dayshield. Check your connection and try again.',
       );
     }
   }

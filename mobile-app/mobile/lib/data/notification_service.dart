@@ -144,7 +144,7 @@ class NotificationService {
       }
 
       const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+          AndroidInitializationSettings('@drawable/ic_notification');
 
       const initSettings = InitializationSettings(
         android: androidSettings,

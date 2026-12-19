@@ -93,7 +93,7 @@ test('both sides agree on the proxy wire contract', () => {
   assert.match(mobileTransport, /'language'/);
   assert.match(mobileTransport, /'mode'/);
   assert.match(backendService, /SYSTEM_PROMPT/);
-  assert.match(backendService, /Livora AI Assistant/);
+  assert.match(backendService, /Dayshield AI Assistant/);
 });
 
 test('smart task parsing goes through the proxy with a local fallback', () => {

@@ -139,12 +139,12 @@ describe('GmailApiEmailSender', () => {
     const verifyMsg = decodeRawMime(firstSendBody);
     expect(verifyMsg.headers.From).toBe('sender@example.com');
     expect(verifyMsg.headers.To).toBe('user@example.com');
-    expect(verifyMsg.headers.Subject).toBe('Verify your Livora email address');
+    expect(verifyMsg.headers.Subject).toBe('Verify your Dayshield email address');
     expect(verifyMsg.body).toContain('verify-code-123');
 
     const secondSendBody = String(fetchMock.mock.calls[2]?.[1]?.body ?? '');
     const resetMsg = decodeRawMime(secondSendBody);
-    expect(resetMsg.headers.Subject).toBe('Your Livora App Password Reset Code');
+    expect(resetMsg.headers.Subject).toBe('Your Dayshield App Password Reset Code');
     expect(resetMsg.body).toContain('654321');
 
     // Advance past the 60s refresh margin and send a UTF-8 reminder.

@@ -82,7 +82,7 @@ class FocusHomeScreen extends ConsumerWidget {
         builder: (_) => const FocusTimerScreen(),
       ),
       _FocusNavCard(
-        icon: Icons.shield_outlined,
+        icon: Icons.psychology_outlined,
         title: l10n.tr('shieldTitle'),
         subtitle: l10n.tr('focusHubShieldSubtitle'),
         builder: (_) => const FocusShieldScreen(),

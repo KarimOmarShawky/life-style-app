@@ -193,7 +193,7 @@ public final class SubscriptionReminderScheduler {
         PendingIntent open = launch == null ? null : PendingIntent.getActivity(ctx, ALARM_ID, launch,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(ctx.getString(R.string.subscription_reminder_title))
                 .setContentText(ctx.getString(R.string.subscription_reminder_body))
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)

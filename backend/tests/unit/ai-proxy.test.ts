@@ -158,7 +158,7 @@ describe('AiService', () => {
       })
     );
     const call = vi.mocked(gemini.generateText).mock.calls[0]![0] as GeminiGenerateInput;
-    expect(call.systemInstruction).toContain('Livora AI Assistant');
+    expect(call.systemInstruction).toContain('Dayshield AI Assistant');
     expect(call.systemInstruction).toContain('Use Arabic only if');
     // Client-supplied model turns are untrusted (D-02): forwarded as
     // reported user-role text, never as a genuine assistant turn.
@@ -173,7 +173,7 @@ describe('AiService', () => {
       },
       { role: 'user', parts: [{ text: 'نظم يومي' }] }
     ]);
-    expect(JSON.stringify(call.contents)).not.toMatch(/System context|User request|Livora AI/);
+    expect(JSON.stringify(call.contents)).not.toMatch(/System context|User request|Dayshield AI/);
   });
 
   it('maps provider failures to safe errors without provider payloads', () => {

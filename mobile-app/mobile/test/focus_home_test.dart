@@ -12,7 +12,7 @@ class _FakeFocusShieldController extends FocusShieldController {
 
 void main() {
   testWidgets(
-      'Focus home leads with app selection, then timer, shield and history',
+      'Focus home leads with app selection, then timer, Brain Rot and history',
       (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -35,7 +35,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Focus history'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Focus Timer'), findsOneWidget);
-    expect(find.text('Focus Shield'), findsOneWidget);
+    expect(find.text('Brain Rot'), findsOneWidget);
     expect(find.text('Focus history'), findsOneWidget);
   });
 }

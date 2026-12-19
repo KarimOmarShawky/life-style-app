@@ -1,3 +1,4 @@
+import 'package:lifestyle_mobile/core/branding/dayshield_logo.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -336,9 +337,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AuthScreen), findsOneWidget,
         reason: 'the linked page follows the restored session');
-    expect(find.text('Livora'), findsOneWidget);
-    final logo = tester.widget<Image>(find.byType(Image));
-    expect((logo.image as AssetImage).assetName,
-        'assets/branding/livora_logo.png');
+    expect(find.text('Dayshield'), findsOneWidget);
+    expect(find.byType(DayshieldLogo), findsOneWidget);
   });
 }

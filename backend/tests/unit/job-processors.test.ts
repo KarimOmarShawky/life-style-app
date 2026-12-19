@@ -124,7 +124,7 @@ describe('processReminderDispatch', () => {
     expect(emailSender.sendReminderEmail).toHaveBeenCalledTimes(1);
     expect(emailSender.sendReminderEmail).toHaveBeenCalledWith(
       'user-1@example.com',
-      'Livora App Reminder',
+      'Dayshield App Reminder',
       `You have a reminder scheduled for ${NOW.toISOString()}.`
     );
   });

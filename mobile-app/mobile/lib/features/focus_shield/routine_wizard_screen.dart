@@ -313,11 +313,11 @@ class _RoutineWizardScreenState extends ConsumerState<RoutineWizardScreen> {
                                 title: const Text('3 · Optional focus'),
                                 content: Column(children: [
                                   const Text(
-                                      'The morning bonus is +30 XP on shield completion, once per local day. Shield is always opt-in.'),
+                                      'The morning bonus is +30 XP on Brain Rot completion, once per local day. Brain Rot is always opt-in.'),
                                   FilledButton(
                                       onPressed: _busy ? null : _startMorning,
                                       child: const Text(
-                                          'Start 30-Min Morning Focus Shield')),
+                                          'Start 30-Min Morning Brain Rot')),
                                 ])),
                           ]
                         : [

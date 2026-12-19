@@ -251,7 +251,7 @@ export async function processReminderDispatch(
         }
         await emailSender.sendReminderEmail(
           to,
-          'Livora App Reminder',
+          'Dayshield App Reminder',
           `You have a reminder scheduled for ${reminder.remindAt.toISOString()}.`
         );
         emailsSentThisTick.set(reminder.userId, tickCount + 1);

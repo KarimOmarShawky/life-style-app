@@ -16,7 +16,7 @@ interface EmailMessage {
 
 function buildPasswordResetMessage(code: string): EmailMessage {
   return {
-    subject: 'Your Livora App Password Reset Code',
+    subject: 'Your Dayshield App Password Reset Code',
     text: `Your 6-digit password reset code is: ${code}\n\nThis code expires 15 minutes after it was first generated; a resent code does not extend that window.\nIf you did not request this reset, please ignore this email.`
   };
 }
@@ -26,8 +26,8 @@ function buildEmailVerificationMessage(token: string): EmailMessage {
   // the deep-link/landing UX is a product decision; the app accepts the
   // token directly until then.
   return {
-    subject: 'Verify your Livora email address',
-    text: `Your Livora email verification token is: ${token}\n\nThis token expires in 24 hours and can be used once. If you did not create a Livora account, please ignore this email.`
+    subject: 'Verify your Dayshield email address',
+    text: `Your Dayshield email verification token is: ${token}\n\nThis token expires in 24 hours and can be used once. If you did not create a Dayshield account, please ignore this email.`
   };
 }
 

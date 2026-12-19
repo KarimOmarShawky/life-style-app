@@ -4,6 +4,7 @@ import 'package:lifestyle_mobile/data/api_client.dart';
 import 'package:lifestyle_mobile/features/auth/presentation/forgot_password_screen.dart';
 import 'package:lifestyle_mobile/l10n/app_localizations.dart';
 import 'package:lifestyle_mobile/features/auth/state/auth_provider.dart';
+import 'package:lifestyle_mobile/core/branding/dayshield_logo.dart';
 import 'package:lifestyle_mobile/core/security/sensitive_window.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -90,129 +91,127 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Image.asset(
-                      'assets/branding/livora_logo.png',
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.contain,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      localization.appTitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _creatingAccount
-                          ? localization.createAccount
-                          : localization.signIn,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 24),
-                    if (_creatingAccount) ...[
-                      TextFormField(
-                        controller: _nameController,
-                        textCapitalization: TextCapitalization.words,
-                        autofillHints: const [AutofillHints.name],
-                        decoration: InputDecoration(
-                          labelText: localization.displayName,
-                        ),
-                        validator: (value) =>
-                            (value == null || value.trim().isEmpty)
-                                ? localization.enterNamePrompt
-                                : null,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [
-                        AutofillHints.username,
-                        AutofillHints.email,
-                      ],
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: localization.email,
-                      ),
-                      validator: (value) {
-                        final email = value?.trim() ?? '';
-                        return email.contains('@')
-                            ? null
-                            : localization.enterValidEmailPrompt;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      autofillHints: _creatingAccount
-                          ? const [AutofillHints.newPassword]
-                          : const [AutofillHints.password],
-                      decoration: InputDecoration(
-                        labelText: localization.password,
-                      ),
-                      validator: (value) {
-                        final password = value ?? '';
-                        if (password.isEmpty) {
-                          return localization.enterPasswordPrompt;
-                        }
-                        if (_creatingAccount && password.length < 10) {
-                          return localization.passwordLengthError;
-                        }
-                        return null;
-                      },
-                      onFieldSubmitted: (_) => _submit(),
-                    ),
-                    if (_formError != null || widget.errorMessage != null) ...[
+              child: AutofillGroup(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const DayshieldLogo(size: 72),
                       const SizedBox(height: 12),
                       Text(
-                        _formError ?? widget.errorMessage!,
+                        localization.appTitle,
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: colorScheme.error),
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _creatingAccount
+                            ? localization.createAccount
+                            : localization.signIn,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 24),
+                      if (_creatingAccount) ...[
+                        TextFormField(
+                          controller: _nameController,
+                          textCapitalization: TextCapitalization.words,
+                          autofillHints: const [AutofillHints.name],
+                          decoration: InputDecoration(
+                            labelText: localization.displayName,
+                          ),
+                          validator: (value) =>
+                              (value == null || value.trim().isEmpty)
+                                  ? localization.enterNamePrompt
+                                  : null,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [
+                          AutofillHints.username,
+                          AutofillHints.email,
+                        ],
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: localization.email,
+                        ),
+                        validator: (value) {
+                          final email = value?.trim() ?? '';
+                          return email.contains('@')
+                              ? null
+                              : localization.enterValidEmailPrompt;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: true,
+                        autofillHints: _creatingAccount
+                            ? const [AutofillHints.newPassword]
+                            : const [AutofillHints.password],
+                        decoration: InputDecoration(
+                          labelText: localization.password,
+                        ),
+                        validator: (value) {
+                          final password = value ?? '';
+                          if (password.isEmpty) {
+                            return localization.enterPasswordPrompt;
+                          }
+                          if (_creatingAccount && password.length < 10) {
+                            return localization.passwordLengthError;
+                          }
+                          return null;
+                        },
+                        onFieldSubmitted: (_) => _submit(),
+                      ),
+                      if (_formError != null ||
+                          widget.errorMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _formError ?? widget.errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colorScheme.error),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        onPressed: _busy ? null : _submit,
+                        child: _busy
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Text(
+                                _creatingAccount
+                                    ? localization.createAccount
+                                    : localization.signIn,
+                              ),
+                      ),
+                      if (!_creatingAccount)
+                        TextButton(
+                          onPressed: _busy ? null : _showPasswordReset,
+                          child: Text(localization.forgotPassword),
+                        ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                  _creatingAccount = !_creatingAccount;
+                                  _formError = null;
+                                }),
+                        child: Text(
+                          _creatingAccount
+                              ? '${localization.alreadyHaveAccount} ${localization.signIn}'
+                              : '${localization.newToApp} ${localization.createAccount}',
+                        ),
                       ),
                     ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: _busy ? null : _submit,
-                      child: _busy
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(
-                              _creatingAccount
-                                  ? localization.createAccount
-                                  : localization.signIn,
-                            ),
-                    ),
-                    if (!_creatingAccount)
-                      TextButton(
-                        onPressed: _busy ? null : _showPasswordReset,
-                        child: Text(localization.forgotPassword),
-                      ),
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() {
-                                _creatingAccount = !_creatingAccount;
-                                _formError = null;
-                              }),
-                      child: Text(
-                        _creatingAccount
-                            ? '${localization.alreadyHaveAccount} ${localization.signIn}'
-                            : '${localization.newToApp} ${localization.createAccount}',
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

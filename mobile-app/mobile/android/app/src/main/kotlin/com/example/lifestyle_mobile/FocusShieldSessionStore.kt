@@ -230,7 +230,7 @@ class FocusShieldSessionStore(context: Context) {
         val open = PendingIntent.getActivity(context, 4400, focusIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Deliberately NO end-session action here: cancelling must be hard
         // and is only possible inside Livora itself.
-        val notification = NotificationCompat.Builder(context, "focus_shield").setSmallIcon(R.mipmap.ic_launcher)
+        val notification = NotificationCompat.Builder(context, "focus_shield").setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Focus Shield is active")
             .setContentText("Blocked apps and their notifications are muted until your session ends.")
             .setOngoing(true).setContentIntent(open).setTimeoutAfter((end - System.currentTimeMillis()).coerceAtLeast(1))

@@ -290,6 +290,29 @@ class _FocusShieldScreenState extends ConsumerState<FocusShieldScreen>
                 (_drafts[m.key]?.text.isNotEmpty ?? false));
             return ListView(padding: const EdgeInsets.all(16), children: [
               _ShieldCard(children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.psychology_outlined,
+                      color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                        Text(l10n.tr('shieldIntroTitle'),
+                            style: Theme.of(context).textTheme.titleMedium),
+                        const SizedBox(height: 4),
+                        Text(l10n.tr('shieldIntroBody')),
+                      ])),
+                ]),
+                const SizedBox(height: 12),
+                Text(l10n.tr('shieldHowStep1')),
+                const SizedBox(height: 4),
+                Text(l10n.tr('shieldHowStep2')),
+                const SizedBox(height: 4),
+                Text(l10n.tr('shieldHowStep3')),
+              ]),
+              const SizedBox(height: 16),
+              _ShieldCard(children: [
                 SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(l10n.tr('shieldToggleTitle')),

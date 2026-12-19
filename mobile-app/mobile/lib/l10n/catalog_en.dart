@@ -523,28 +523,36 @@ const Map<String, String> enCatalog = {
   'focus': 'Focus',
   'focusHubTimerSubtitle':
       'Timed deep-work sessions with ambient sounds or your own music',
-  'focusHubShieldSubtitle': 'Focus, XP and Focus Inbox',
+  'focusHubShieldSubtitle':
+      'Block distracting apps and hold their notifications while you focus',
   'focusHubActiveSession': 'Session in progress',
   'focusHubRemaining': '{time} remaining',
   'focusHubEndNow': 'End now',
   'focusHubLastSession': 'Last session',
   'focusHubSessionSummary':
       '{minutes} min focused · {attempts} blocked attempts',
-  'shieldTitle': 'Focus Shield',
-  'shieldEndNow': 'End shield now',
+  'shieldTitle': 'Brain Rot',
+  'shieldIntroTitle': 'Stop the scroll. Protect your focus.',
+  'shieldIntroBody':
+      'Brain Rot blocks the apps you choose during a focus session and holds their notifications until you finish.',
+  'shieldHowStep1': '1. Choose the distracting apps in the Focus tab.',
+  'shieldHowStep2': '2. Turn on Brain Rot and allow the permissions.',
+  'shieldHowStep3': '3. Start focusing. Blocked apps send you back here.',
+  'shieldEndNow': 'End Brain Rot now',
   'shieldWeeklyReport': 'Weekly Brain Report',
   'shieldLoadError': 'Could not load productivity data.',
   'shieldActionError':
       'Could not complete the action. Your reply draft is preserved.',
-  'shieldToggleTitle': 'Focus Shield (off by default)',
-  'shieldToggleSubtitle': 'Enable permissions first, then start a focus timer.',
+  'shieldToggleTitle': 'Brain Rot protection (off by default)',
+  'shieldToggleSubtitle':
+      'Turn this on, allow the permissions, then start a focus session.',
   'shieldLevelLine': 'Lv.{level} {rank} · {xp} XP',
   'shieldRankWanderer': 'Digital Wanderer',
   'shieldRankApprentice': 'Focus Apprentice',
   'shieldRankPractitioner': 'Deep Work Practitioner',
   'shieldRankMaster': 'Dopamine Master',
   'shieldRankLegend': 'Monk Mode Legend',
-  'shieldBadgeFirst': 'First Shield',
+  'shieldBadgeFirst': 'First Brain Rot session',
   'shieldBadgeIron': 'Iron Will',
   'shieldBadgeInboxZero': 'Inbox Zero Distraction',
   'shieldBadgeStreak': 'Deep Work Streak',
@@ -553,20 +561,20 @@ const Map<String, String> enCatalog = {
   'shieldNotificationAccess': 'Notification access settings',
   'shieldBattery': 'Battery optimization settings',
   'shieldNotifUnavailable':
-      'Notification control is unavailable. Use End shield now on this screen.',
+      'Notification control is unavailable. Use End Brain Rot now on this screen.',
   'shieldNotifAccessOff':
       'Notification access is off. Focus Inbox is unavailable; blocking can still work.',
   'shieldRemaining': 'remaining',
   'shieldBlockedAttempts': 'Blocked Distraction Attempts: {n}',
   'shieldInboxTitle': 'Focus Inbox',
   'shieldInboxEmpty':
-      'No messages. Notifications are kept only during an active shield session.',
+      'No held messages. Notifications appear here only during an active Brain Rot session.',
   'shieldReplyHint': 'Reply inside Dayshield',
   'shieldSendReply': 'Send reply',
   'shieldStaleNote':
       'Reply unavailable or stale. Your draft has not been cleared.',
   'shieldCopyOpen': 'Copy & open app for 60s',
-  'shieldEnableTitle': 'Enable Focus Shield?',
+  'shieldEnableTitle': 'Enable Brain Rot?',
   'shieldEnableBody':
       'During focus, Dayshield can bring you back from your selected apps and keep supported messaging notifications (never SMS) in a temporary in-app inbox — never sent to AI, cleared when the session ends. Permissions are optional and can be revoked anytime.',
   'shieldEnable': 'Enable',
@@ -574,7 +582,7 @@ const Map<String, String> enCatalog = {
   'shieldBlockBody':
       'This app is blocked until your focus session ends. Notifications from blocked apps are muted. To end the session, open Dayshield and cancel it from inside.',
   'shieldBlockBack': 'Back to focus',
-  'shieldSelectedAppsTitle': 'Selected applications',
+  'shieldSelectedAppsTitle': 'Apps Brain Rot will block',
   'shieldSelectedAppsEmpty':
       'No applications selected yet. Pick them once in the Focus tab; the same list is shared here.',
   'shieldSelectedAppsCount':

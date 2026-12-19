@@ -541,14 +541,22 @@ const Map<String, String> deCatalog = {
   'focus': 'Fokus',
   'focusHubTimerSubtitle':
       'Tiefe Arbeitsphasen mit Timer, Umgebungsgeräuschen oder eigener Musik',
-  'focusHubShieldSubtitle': 'Fokus, XP und Fokus-Postfach',
+  'focusHubShieldSubtitle':
+      'Ablenkende Apps blockieren und ihre Mitteilungen während des Fokus zurückhalten',
   'focusHubActiveSession': 'Sitzung läuft',
   'focusHubRemaining': '{time} verbleibend',
   'focusHubEndNow': 'Jetzt beenden',
   'focusHubLastSession': 'Letzte Sitzung',
   'focusHubSessionSummary':
       '{minutes} Min. Fokus · {attempts} blockierte Versuche',
-  'shieldTitle': 'Fokus-Schild',
+  'shieldTitle': 'Brain Rot',
+  'shieldIntroTitle': 'Stopp das Scrollen. Schütze deinen Fokus.',
+  'shieldIntroBody':
+      'Brain Rot blockiert die von dir gewählten Apps während einer Fokus-Sitzung und hält ihre Mitteilungen bis zum Ende zurück.',
+  'shieldHowStep1': '1. Wähle die ablenkenden Apps im Fokus-Tab.',
+  'shieldHowStep2': '2. Schalte Brain Rot ein und erlaube die Berechtigungen.',
+  'shieldHowStep3':
+      '3. Fokussiere dich. Blockierte Apps senden dich hierher zurück.',
   'shieldEndNow': 'Schild jetzt beenden',
   'shieldWeeklyReport': 'Wöchentlicher Gehirnbericht',
   'shieldLoadError': 'Produktivitätsdaten konnten nicht geladen werden.',

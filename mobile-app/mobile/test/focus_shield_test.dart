@@ -229,7 +229,7 @@ void main() {
     final data = container.read(focusShieldProvider).requireValue;
     expect(fake.calls, contains('startShield'));
     expect(data.shield.active, isFalse);
-    expect(data.platformError, contains('Shield could not start'));
+    expect(data.platformError, contains('Brain Rot could not start'));
     await controller.finishTimer(completed: true);
     final finished = container.read(focusShieldProvider).requireValue;
     expect(finished.history.single.completed, isTrue);
@@ -331,6 +331,8 @@ void main() {
           container: container,
           child: const MaterialApp(home: FocusShieldScreen())));
       await tester.pumpAndSettle();
+      expect(find.text('Brain Rot'), findsOneWidget);
+      expect(find.text('Stop the scroll. Protect your focus.'), findsOneWidget);
       fake.controller.add({
         'schemaVersion': 1,
         'type': 'inbox',

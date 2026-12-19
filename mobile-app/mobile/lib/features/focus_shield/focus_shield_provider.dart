@@ -343,11 +343,11 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
           } on PlatformException catch (error) {
             state = AsyncData(data.copyWith(
                 platformError:
-                    'Shield could not start: ${error.message ?? error.code}. The focus timer still works.'));
+                    'Brain Rot could not start: ${error.message ?? error.code}. The focus timer still works.'));
           } catch (_) {
             state = AsyncData(data.copyWith(
                 platformError:
-                    'Shield could not start. The focus timer still works. Check permissions.'));
+                    'Brain Rot could not start. The focus timer still works. Check permissions.'));
           }
         }
         _armCompletion(seconds);
@@ -480,8 +480,8 @@ class FocusShieldController extends AsyncNotifier<FocusData> {
           state = AsyncData(data.copyWith(
               shield: native, inbox: native.active ? data.inbox : const {}));
         } catch (_) {
-          state = AsyncData(state.requireValue
-              .copyWith(platformError: 'Native Focus Shield is unavailable.'));
+          state = AsyncData(state.requireValue.copyWith(
+              platformError: 'Brain Rot is unavailable on this device.'));
         }
         if (_timerId != null && _startedAt != null) {
           final seconds = _startedAt!

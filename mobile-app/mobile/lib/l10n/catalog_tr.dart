@@ -526,13 +526,21 @@ const Map<String, String> trCatalog = {
   'focus': 'Odak',
   'focusHubTimerSubtitle':
       'Ortam sesleri veya kendi müziğinizle zamanlanmış derin çalışma oturumları',
-  'focusHubShieldSubtitle': 'Odak, XP ve Odak Gelen Kutusu',
+  'focusHubShieldSubtitle':
+      'Dikkat dağıtan uygulamaları engelle ve odaklanırken bildirimlerini beklet',
   'focusHubActiveSession': 'Oturum devam ediyor',
   'focusHubRemaining': '{time} kaldı',
   'focusHubEndNow': 'Şimdi bitir',
   'focusHubLastSession': 'Son oturum',
   'focusHubSessionSummary': '{minutes} dk odak · {attempts} engellenen deneme',
-  'shieldTitle': 'Odak Kalkanı',
+  'shieldTitle': 'Brain Rot',
+  'shieldIntroTitle': 'Kaydırmayı durdur. Odağını koru.',
+  'shieldIntroBody':
+      'Brain Rot, odaklanma oturumu boyunca seçtiğin uygulamaları engeller ve bildirimlerini bitirene kadar bekletir.',
+  'shieldHowStep1': '1. Dikkat dağıtan uygulamaları Odak sekmesinde seç.',
+  'shieldHowStep2': '2. Brain Rot’u aç ve izinleri ver.',
+  'shieldHowStep3':
+      '3. Odaklan. Engellenen uygulamalar seni buraya geri gönderir.',
   'shieldEndNow': 'Kalkanı şimdi bitir',
   'shieldWeeklyReport': 'Haftalık Beyin Raporu',
   'shieldLoadError': 'Üretkenlik verileri yüklenemedi.',

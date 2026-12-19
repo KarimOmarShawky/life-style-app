@@ -543,14 +543,23 @@ const Map<String, String> frCatalog = {
   'focus': 'Concentration',
   'focusHubTimerSubtitle':
       'Sessions de travail profond chronométrées avec sons d’ambiance ou votre propre musique',
-  'focusHubShieldSubtitle': 'Concentration, XP et boîte de concentration',
+  'focusHubShieldSubtitle':
+      'Bloquez les applications distrayantes et retenez leurs notifications pendant la concentration',
   'focusHubActiveSession': 'Session en cours',
   'focusHubRemaining': '{time} restant',
   'focusHubEndNow': 'Terminer maintenant',
   'focusHubLastSession': 'Dernière session',
   'focusHubSessionSummary':
       '{minutes} min de concentration · {attempts} tentatives bloquées',
-  'shieldTitle': 'Bouclier de concentration',
+  'shieldTitle': 'Brain Rot',
+  'shieldIntroTitle': 'Arrêtez de faire défiler. Protégez votre concentration.',
+  'shieldIntroBody':
+      'Brain Rot bloque les applications que vous choisissez pendant une session de concentration et retient leurs notifications jusqu’à la fin.',
+  'shieldHowStep1':
+      '1. Choisissez les applications distrayantes dans l’onglet Concentration.',
+  'shieldHowStep2': '2. Activez Brain Rot et autorisez les permissions.',
+  'shieldHowStep3':
+      '3. Concentrez-vous. Les applications bloquées vous ramèneront ici.',
   'shieldEndNow': 'Terminer le bouclier maintenant',
   'shieldWeeklyReport': 'Rapport cérébral hebdomadaire',
   'shieldLoadError': 'Impossible de charger les données de productivité.',

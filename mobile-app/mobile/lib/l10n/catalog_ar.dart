@@ -516,26 +516,34 @@ const Map<String, String> arCatalog = {
   'focus': 'التركيز',
   'focusHubTimerSubtitle':
       'جلسات عمل عميق بمؤقّت مع أصوات محيطة أو موسيقاك الخاصة',
-  'focusHubShieldSubtitle': 'التركيز والنقاط وصندوق رسائل التركيز',
+  'focusHubShieldSubtitle':
+      'اقفل التطبيقات المشتتة واحجز إشعاراتها وقت التركيز',
   'focusHubActiveSession': 'جلسة جارية الآن',
   'focusHubRemaining': 'المتبقي {time}',
   'focusHubEndNow': 'إنهاء الآن',
   'focusHubLastSession': 'آخر جلسة',
   'focusHubSessionSummary': '{minutes} دقيقة تركيز · {attempts} محاولات ممنوعة',
-  'shieldTitle': 'درع التركيز',
-  'shieldEndNow': 'إنهاء الدرع الآن',
+  'shieldTitle': 'Brain Rot',
+  'shieldIntroTitle': 'اوقف السكرول. احمي تركيزك.',
+  'shieldIntroBody':
+      'Brain Rot بيقفل التطبيقات اللي تختارها أثناء جلسة التركيز وبيحجز إشعاراتها لحد ما تخلص.',
+  'shieldHowStep1': '1. اختار التطبيقات المشتتة من تبويب التركيز.',
+  'shieldHowStep2': '2. شغّل Brain Rot واسمح بالأذونات.',
+  'shieldHowStep3': '3. ابدأ التركيز، والتطبيقات المقفولة هترجعك هنا.',
+  'shieldEndNow': 'إنهاء Brain Rot الآن',
   'shieldWeeklyReport': 'تقرير الدماغ الأسبوعي',
   'shieldLoadError': 'تعذر تحميل بيانات الإنتاجية.',
   'shieldActionError': 'تعذر إكمال الإجراء. مسودة ردك محفوظة.',
-  'shieldToggleTitle': 'درع التركيز (متوقف افتراضيًا)',
-  'shieldToggleSubtitle': 'فعّل الأذونات أولًا، ثم ابدأ مؤقّت تركيز.',
+  'shieldToggleTitle': 'حماية Brain Rot (متوقفة افتراضيًا)',
+  'shieldToggleSubtitle':
+      'شغّل الحماية، اسمح بالأذونات، وبعدين ابدأ جلسة تركيز.',
   'shieldLevelLine': 'مستوى {level} {rank} · {xp} XP',
   'shieldRankWanderer': 'متجول رقمي',
   'shieldRankApprentice': 'متدرب تركيز',
   'shieldRankPractitioner': 'ممارس عمل عميق',
   'shieldRankMaster': 'سيد الدوبامين',
   'shieldRankLegend': 'أسطورة وضع الراهب',
-  'shieldBadgeFirst': 'أول درع',
+  'shieldBadgeFirst': 'أول جلسة Brain Rot',
   'shieldBadgeIron': 'إرادة حديدية',
   'shieldBadgeInboxZero': 'صندوق وارد بلا تشتيت',
   'shieldBadgeStreak': 'سلسلة عمل عميق',
@@ -544,18 +552,19 @@ const Map<String, String> arCatalog = {
   'shieldNotificationAccess': 'إعدادات الوصول إلى الإشعارات',
   'shieldBattery': 'إعدادات تحسين البطارية',
   'shieldNotifUnavailable':
-      'التحكم في الإشعارات غير متاح. استخدم إنهاء الدرع الآن في هذه الشاشة.',
+      'التحكم في الإشعارات غير متاح. استخدم إنهاء Brain Rot الآن في هذه الشاشة.',
   'shieldNotifAccessOff':
       'الوصول إلى الإشعارات متوقف. صندوق رسائل التركيز غير متاح؛ الحظر ما زال يعمل.',
   'shieldRemaining': 'متبقي',
   'shieldBlockedAttempts': 'محاولات التشتيت الممنوعة: {n}',
   'shieldInboxTitle': 'صندوق رسائل التركيز',
-  'shieldInboxEmpty': 'لا رسائل. تُحفظ الإشعارات فقط أثناء جلسة درع نشطة.',
+  'shieldInboxEmpty':
+      'لا رسائل محجوزة. تظهر الإشعارات هنا فقط أثناء جلسة Brain Rot نشطة.',
   'shieldReplyHint': 'رد داخل Dayshield',
   'shieldSendReply': 'إرسال الرد',
   'shieldStaleNote': 'الرد غير متاح أو قديم. لم تُمسح مسودتك.',
   'shieldCopyOpen': 'نسخ وفتح التطبيق لـ 60 ثانية',
-  'shieldEnableTitle': 'تفعيل درع التركيز؟',
+  'shieldEnableTitle': 'تفعيل Brain Rot؟',
   'shieldEnableBody':
       'أثناء التركيز، يقدر Dayshield يرجعك من التطبيقات المختارة ويحتفظ بإشعارات المراسلة المدعومة (مش SMS أبدًا) في صندوق مؤقت داخل التطبيق — مش بتتبعت للذكاء الاصطناعي وبتتمسح مع نهاية الجلسة. الأذونات اختيارية وتقدر تلغيها في أي وقت.',
   'shieldEnable': 'تفعيل',
@@ -563,7 +572,7 @@ const Map<String, String> arCatalog = {
   'shieldBlockBody':
       'الأبليكيشن ده مقفول لحد ما جلسة التركيز تخلص، وإشعارات الأبليكيشنز المقفولة مكتومة. لو عايز تنهي الجلسة، ادخل Dayshield والغيها من جوا.',
   'shieldBlockBack': 'ارجع للتركيز',
-  'shieldSelectedAppsTitle': 'التطبيقات المحددة',
+  'shieldSelectedAppsTitle': 'التطبيقات اللي Brain Rot هيقفلها',
   'shieldSelectedAppsEmpty':
       'لم يتم اختيار أي تطبيق بعد. اخترها مرة واحدة في تبويب التركيز؛ تُشارك القائمة نفسها هنا.',
   'shieldSelectedAppsCount':

@@ -13,20 +13,20 @@ function pngSize(path) {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 }
 
-test('Livora is the display name in every shipped locale and the Android launch labels', () => {
+test('Dayshield is the display name in every shipped locale and the Android launch labels', () => {
   for (const locale of LOCALES) {
     const catalog = parseCatalog(read(`${mobile}lib/l10n/catalog_${locale}.dart`));
-    assert.equal(catalog.get('appTitle'), locale === 'ar' ? 'ليفورا' : 'Livora', locale);
+    assert.equal(catalog.get('appTitle'), locale === 'ar' ? 'Dayshield' : 'Dayshield', locale);
     for (const [key, value] of catalog) {
       assert.ok(!value.includes('LifeStyle'), `${locale}:${key} still carries the old brand`);
     }
   }
-  assert.equal(JSON.parse(read(`${mobile}lib/l10n/app_en.arb`)).appTitle, 'Livora');
-  assert.match(read(`${mobile}lib/app.dart`), /title: 'Livora'/);
+  assert.equal(JSON.parse(read(`${mobile}lib/l10n/app_en.arb`)).appTitle, 'Dayshield');
+  assert.match(read(`${mobile}lib/app.dart`), /title: 'Dayshield'/);
 
   const gradle = read(`${mobile}android/app/build.gradle.kts`);
-  assert.match(gradle, /manifestPlaceholders\["appLabel"\] = "Livora"/);
-  assert.match(gradle, /manifestPlaceholders\["appLabel"\] = "Livora Validation"/);
+  assert.match(gradle, /manifestPlaceholders\["appLabel"\] = "Dayshield"/);
+  assert.match(gradle, /manifestPlaceholders\["appLabel"\] = "Dayshield Validation"/);
   for (const folder of ['values', 'values-ar', 'values-de', 'values-es', 'values-fr', 'values-tr']) {
     const base = `${mobile}android/app/src/main/res/${folder}/`;
     for (const file of ['strings.xml', 'subscription_reminders.xml', 'widget_strings.xml']) {
@@ -45,7 +45,7 @@ test('Livora is the display name in every shipped locale and the Android launch 
   }
 });
 
-test('the supplied Livora artwork is bundled and resized for every existing launcher density', () => {
+test('the supplied Dayshield artwork is bundled and resized for every existing launcher density', () => {
   assert.match(read(`${mobile}pubspec.yaml`), /assets:\s*\n\s*- assets\/branding\/livora_logo\.png/);
   assert.match(read(`${mobile}lib/features/auth/presentation/auth_screen.dart`), /Image\.asset\(\s*'assets\/branding\/livora_logo\.png'/);
   assert.deepEqual(pngSize(`${mobile}${logoPath}`), { width: 800, height: 800 });

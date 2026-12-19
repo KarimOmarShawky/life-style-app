@@ -89,7 +89,7 @@ class _LifeStyleAppState extends ConsumerState<LifeStyleApp> {
     return MaterialApp(
       key: ValueKey<int>(transition),
       navigatorKey: _navigatorKey,
-      title: 'Livora',
+      title: 'Dayshield',
       debugShowCheckedModeBanner: false,
       locale: settings.locale,
       supportedLocales: AppLocalizations.supportedLocales,

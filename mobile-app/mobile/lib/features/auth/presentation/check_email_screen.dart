@@ -102,6 +102,7 @@ class _CheckEmailScreenState extends ConsumerState<CheckEmailScreen>
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
+              child: AutofillGroup(
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -134,6 +135,8 @@ class _CheckEmailScreenState extends ConsumerState<CheckEmailScreen>
                       autocorrect: false,
                       enableSuggestions: false,
                       autofillHints: const [AutofillHints.oneTimeCode],
+                      keyboardType: TextInputType.visiblePassword,
+                      textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: l10n.verificationToken,
                         prefixIcon: const Icon(Icons.key_outlined),
@@ -222,6 +225,7 @@ class _CheckEmailScreenState extends ConsumerState<CheckEmailScreen>
                     ),
                   ],
                 ),
+              ),
               ),
             ),
           ),

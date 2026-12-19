@@ -90,6 +90,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
+              child: AutofillGroup(
               child: Form(
                 key: _formKey,
                 child: Column(
@@ -214,6 +215,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                     ),
                   ],
                 ),
+              ),
               ),
             ),
           ),

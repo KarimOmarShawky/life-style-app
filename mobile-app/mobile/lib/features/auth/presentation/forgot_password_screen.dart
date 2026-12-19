@@ -129,7 +129,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen>
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
+              child: AutofillGroup(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Icon(
@@ -190,6 +191,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen>
                       controller: _codeController,
                       keyboardType: TextInputType.number,
                       autofillHints: const [AutofillHints.oneTimeCode],
+                      autofocus: true,
+                      textInputAction: TextInputAction.next,
                       maxLength: 6,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -210,6 +213,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen>
                     TextField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
+                      autofillHints: const [AutofillHints.newPassword],
                       decoration: InputDecoration(
                         labelText: l10n.newPassword,
                         prefixIcon: const Icon(Icons.lock_outline),
@@ -231,6 +235,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen>
                     TextField(
                       controller: _confirmController,
                       obscureText: _obscurePassword,
+                      autofillHints: const [AutofillHints.newPassword],
                       decoration: InputDecoration(
                         labelText: l10n.confirmNewPassword,
                         prefixIcon: const Icon(Icons.lock_reset_outlined),

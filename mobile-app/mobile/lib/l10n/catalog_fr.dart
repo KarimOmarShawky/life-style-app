@@ -739,7 +739,8 @@ const Map<String, String> frCatalog = {
       'Une semaine fraîche — une petite session est déjà une victoire.',
   'detoxAccessibilityOff':
       'Blocage désactivé : l’accessibilité Dayshield n’est pas activée dans les réglages Android, les applications choisies s’ouvriront donc normalement. Activez-la puis revenez. Sur Android 13+, si le commutateur est grisé, autorisez d’abord les paramètres restreints pour Dayshield dans les infos de l’application.',
-  'detoxAccessibilityOn': 'Blocage prêt — l’accessibilité Dayshield est activée.',
+  'detoxAccessibilityOn':
+      'Blocage prêt — l’accessibilité Dayshield est activée.',
   'detoxEnableBlocking': 'Activer le blocage',
   'detoxAccessWhyTitle': 'Un seul interrupteur fait fonctionner le blocage',
   'detoxAccessWhyBody':

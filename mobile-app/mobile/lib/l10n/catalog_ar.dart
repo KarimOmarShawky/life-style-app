@@ -887,5 +887,6 @@ const Map<String, String> arCatalog = {
   'invalidProfileResponse': 'أرجع الخادم رد ملف شخصي غير صالح.',
   'invalidExportResponse': 'أرجع الخادم رد تصدير غير صالح.',
   'invalidAuthResponse': 'أرجع الخادم رد مصادقة غير صالح.',
-  'couldNotConnect': 'تعذر الاتصال بـ Dayshield. تحقق من اتصالك وحاول مرة أخرى.',
+  'couldNotConnect':
+      'تعذر الاتصال بـ Dayshield. تحقق من اتصالك وحاول مرة أخرى.',
 };

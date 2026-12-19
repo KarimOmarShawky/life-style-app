@@ -367,32 +367,32 @@ class FocusShieldAccessibilityService : AccessibilityService() {
     private fun blockStrings(): BlockStrings = when (Locale.getDefault().language) {
         "ar" -> BlockStrings(
             "انت في وقت التركيز",
-            "الأبليكيشن ده مقفول لحد ما جلسة التركيز تخلص، وإشعارات الأبليكيشنز المقفولة مكتومة. لو عايز تنهي الجلسة، ادخل Livora والغيها من جوا.",
+            "الأبليكيشن ده مقفول لحد ما جلسة التركيز تخلص، وإشعارات الأبليكيشنز المقفولة مكتومة. لو عايز تنهي الجلسة، ادخل Dayshield والغيها من جوا.",
             "ارجع للتركيز",
         )
         "tr" -> BlockStrings(
             "Odaklanma zamanındasın",
-            "Bu uygulama, odaklanma oturumun bitene kadar engellendi. Engellenen uygulamaların bildirimleri sessize alındı. Oturumu bitirmek için Livora'yı aç ve içeriden iptal et.",
+            "Bu uygulama, odaklanma oturumun bitene kadar engellendi. Engellenen uygulamaların bildirimleri sessize alındı. Oturumu bitirmek için Dayshield'yı aç ve içeriden iptal et.",
             "Odaklanmaya dön",
         )
         "es" -> BlockStrings(
             "Estás en tiempo de concentración",
-            "Esta aplicación está bloqueada hasta que termine tu sesión de concentración. Las notificaciones de las aplicaciones bloqueadas están silenciadas. Para terminar la sesión, abre Livora y cancélala desde dentro.",
+            "Esta aplicación está bloqueada hasta que termine tu sesión de concentración. Las notificaciones de las aplicaciones bloqueadas están silenciadas. Para terminar la sesión, abre Dayshield y cancélala desde dentro.",
             "Volver a concentrarte",
         )
         "de" -> BlockStrings(
             "Du bist in der Fokuszeit",
-            "Diese App ist blockiert, bis deine Fokussitzung endet. Benachrichtigungen blockierter Apps sind stummgeschaltet. Um die Sitzung zu beenden, öffne Livora und brich sie dort ab.",
+            "Diese App ist blockiert, bis deine Fokussitzung endet. Benachrichtigungen blockierter Apps sind stummgeschaltet. Um die Sitzung zu beenden, öffne Dayshield und brich sie dort ab.",
             "Zurück zum Fokus",
         )
         "fr" -> BlockStrings(
             "Vous êtes en période de concentration",
-            "Cette application est bloquée jusqu'à la fin de votre session de concentration. Les notifications des applications bloquées sont mises en sourdine. Pour terminer la session, ouvrez Livora et annulez-la depuis l'intérieur.",
+            "Cette application est bloquée jusqu'à la fin de votre session de concentration. Les notifications des applications bloquées sont mises en sourdine. Pour terminer la session, ouvrez Dayshield et annulez-la depuis l'intérieur.",
             "Retour à la concentration",
         )
         else -> BlockStrings(
             "You are in focus time",
-            "This app is blocked until your focus session ends. Notifications from blocked apps are muted. To end the session, open Livora and cancel it from inside.",
+            "This app is blocked until your focus session ends. Notifications from blocked apps are muted. To end the session, open Dayshield and cancel it from inside.",
             "Back to focus",
         )
     }

@@ -66,7 +66,7 @@ class WindowSecurityBridge(private val activity: MainActivity, messenger: Binary
 
     private fun copySensitive(text: String, clearAfterMs: Long) {
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("Livora", text)
+        val clip = ClipData.newPlainText("Dayshield", text)
         if (Build.VERSION.SDK_INT >= 33) {
             clip.description.extras = PersistableBundle().apply {
                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
